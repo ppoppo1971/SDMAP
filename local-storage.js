@@ -122,8 +122,9 @@
           finalSubPhotos = existingRecord.subPhotos;
         }
 
-        // [0923_01] localFs가 활성화된 경우 IndexedDB에는 Blob을 저장하지 않음 (파일시스템에 직접 저장됨)
-        var useLocalFs = (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir());
+        // [V02 안전장치] 실제 파일시스템 쓰기가 100% 성공한 경우(_savedToFs === true)에만 IndexedDB Blob을 생략하고,
+        // 만일 폴더 쓰기에 실패했거나 미지원 기기라면 IndexedDB에 원본 Blob을 그대로 백업 보존하여 사진 증발 원천 차단!
+        var useLocalFs = (photo._savedToFs === true) && (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir());
 
         var recordBlob = useLocalFs ? null : finalBlob;
         var recordSubPhotos = finalSubPhotos;

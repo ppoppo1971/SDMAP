@@ -1,12 +1,11 @@
 /**
- * local-fs.js - 안드로이드/PC 브라우저 File System Access API 기반 로컬 내부저장소 관리 모듈
- * 
- * 주요 기능:
- * 1. window.showDirectoryPicker()를 통한 사용자 지정 작업 루트 폴더 핸들 IndexedDB 영구 저장
- * 2. 도면 파일 로드 시 [도면명]/ 하위 폴더 자동 생성 및 매핑
- * 3. 촬영된 사진(.jpg)을 도면 폴더에 파일로 즉시 기록하여 브라우저 메모리 부하 원천 차단
- * 4. 도면 시설물 제원 및 사진 정보를 담은 [도면명]_metadata.json 실시간 생성 및 동기화
- * 5. 파일시스템에서 직접 사진 Blob/URL 읽기 및 파일 삭제 지원
+ * local-fs.js - 안드로이드/PC 브라우저 File System Access API 기반 로컬 내부저장소 관리 모듈 (V02 안정화 버전)
+ *
+ * 핵심 안정화 사항:
+ * 1. 모든 비대화형 IndexedDB / FileSystem 호출에 1.0~1.2초 타임아웃 적용 (안드로이드 구형/죽은 핸들 무한대기 원천 차단)
+ * 2. 응답 없는 손상 핸들 감지 시 즉시 자동 초기화(Self-Healing)로 앱 멈춤 방지
+ * 3. 도면별 실제 쓰기 준비 완료 상태(isReadySync) 메모리 캐싱 -> 촬영 버튼 터치 시 0.0초 동기 실행 보장
+ * 4. showDirectoryPicker / requestPermission 호출 시 비동기 선행 대기 제거 -> 안드로이드 사용자 터치 제스처 100% 보존
  */
 (function (window) {
   'use strict';
@@ -14,10 +13,49 @@
   var DB_NAME = 'SDMAP_LOCAL_FS';
   var DB_VERSION = 1;
   var HANDLE_STORE = 'handles';
+  var FAST_TIMEOUT_MS = 1200;
+  var WRITE_TIMEOUT_MS = 5000;
 
+  var _dbInstance = null;
   var _dbPromise = null;
   var _baseDirHandle = null;
-  var _baseDirName = localStorage.getItem('sdmap_base_dir_name') || '';
+  var _baseDirName = '';
+  try {
+    _baseDirName = localStorage.getItem('sdmap_base_dir_name') || '';
+  } catch (e) {}
+
+  // 세션 내 실시간 검증 상태 캐시 (0.0ms 동기 조회용)
+  var _basePermissionGranted = false;
+  var _drawingFolderHandles = {};
+  var _verifiedDrawings = {};
+  var _lastBaseStatus = 'unknown';
+
+  // 공통 타임아웃 래퍼 (무한 대기 절대 방지)
+  function withTimeout(promise, ms, timeoutVal, onTimeout) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        if (typeof onTimeout === 'function') {
+          try { onTimeout(); } catch (e) {}
+        }
+        resolve(timeoutVal);
+      }, ms);
+
+      Promise.resolve(promise).then(function (val) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      }).catch(function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(timeoutVal);
+      });
+    });
+  }
 
   // File System Access API 지원 여부 확인
   function isSupported() {
@@ -30,35 +68,113 @@
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
-  // IndexedDB 열기 (디렉토리 핸들 보관용)
-  function openDb() {
-    if (_dbPromise) return _dbPromise;
-    _dbPromise = new Promise(function (resolve, reject) {
-      if (!window.indexedDB) {
-        reject(new Error('IndexedDB를 지원하지 않는 브라우저입니다.'));
-        return;
-      }
-      var request = indexedDB.open(DB_NAME, DB_VERSION);
-      request.onupgradeneeded = function (e) {
-        var db = e.target.result;
-        if (!db.objectStoreNames.contains(HANDLE_STORE)) {
-          db.createObjectStore(HANDLE_STORE);
-        }
-      };
-      request.onsuccess = function (e) {
-        resolve(e.target.result);
-      };
-      request.onerror = function (e) {
-        reject(e.target.error);
-      };
-    });
-    return _dbPromise;
+  // 폴더/파일명 안전화 (확장자 제거 및 특수문자 변환)
+  function sanitizeDrawingName(dxfFullName) {
+    if (!dxfFullName) return '미지정도면';
+    var clean = String(dxfFullName).replace(/\.[^/.]+$/, '');
+    return clean.replace(/[\\/:*?"<>|]/g, '_').trim() || '미지정도면';
   }
 
-  // 저장된 루트 폴더 핸들 불러오기
+  // 손상되거나 응답 없는 폴더 핸들 및 DB 완전 초기화 (자동 복구)
+  function purgeDeadStorage(reason) {
+    console.warn('[localFs] 응답 없는 폴더 핸들 자동 초기화:', reason || '');
+    _baseDirHandle = null;
+    _baseDirName = '';
+    _basePermissionGranted = false;
+    _drawingFolderHandles = {};
+    _verifiedDrawings = {};
+    _lastBaseStatus = 'no_folder';
+
+    try {
+      localStorage.removeItem('sdmap_base_dir_name');
+    } catch (e) {}
+
+    try {
+      if (_dbInstance && typeof _dbInstance.close === 'function') {
+        _dbInstance.close();
+      }
+    } catch (e2) {}
+    _dbInstance = null;
+    _dbPromise = null;
+
+    try {
+      if (window.indexedDB) {
+        indexedDB.deleteDatabase(DB_NAME);
+      }
+    } catch (e3) {}
+  }
+
+  // 루트 폴더 핸들 삭제 (사용자 초기화 또는 폴더 삭제 감지 시)
+  function clearBaseDirHandle() {
+    _baseDirHandle = null;
+    _baseDirName = '';
+    _basePermissionGranted = false;
+    _drawingFolderHandles = {};
+    _verifiedDrawings = {};
+    _lastBaseStatus = 'no_folder';
+
+    try {
+      localStorage.removeItem('sdmap_base_dir_name');
+    } catch (e) {}
+
+    openDbSafe().then(function (db) {
+      if (!db) return;
+      try {
+        var tx = db.transaction(HANDLE_STORE, 'readwrite');
+        tx.objectStore(HANDLE_STORE).clear();
+      } catch (e) {}
+    });
+  }
+
+  // IndexedDB 열기 (타임아웃 보호 포함)
+  function openDbSafe() {
+    if (_dbInstance) return Promise.resolve(_dbInstance);
+    if (!_dbPromise) {
+      _dbPromise = new Promise(function (resolve) {
+        if (!window.indexedDB) {
+          resolve(null);
+          return;
+        }
+        var request;
+        try {
+          request = indexedDB.open(DB_NAME, DB_VERSION);
+        } catch (err) {
+          resolve(null);
+          return;
+        }
+        request.onupgradeneeded = function (e) {
+          try {
+            var db = e.target.result;
+            if (!db.objectStoreNames.contains(HANDLE_STORE)) {
+              db.createObjectStore(HANDLE_STORE);
+            }
+          } catch (ue) {}
+        };
+        request.onsuccess = function (e) {
+          _dbInstance = e.target.result;
+          resolve(_dbInstance);
+        };
+        request.onerror = function () {
+          _dbPromise = null;
+          resolve(null);
+        };
+        request.onblocked = function () {
+          _dbPromise = null;
+          resolve(null);
+        };
+      });
+    }
+    return withTimeout(_dbPromise, FAST_TIMEOUT_MS, null, function () {
+      purgeDeadStorage('openDb timeout');
+    });
+  }
+
+  // 저장된 루트 폴더 핸들 불러오기 (타임아웃 및 자동 복구 포함)
   function loadSavedBaseDirHandle() {
-    return openDb().then(function (db) {
-      return new Promise(function (resolve) {
+    if (_baseDirHandle) return Promise.resolve(_baseDirHandle);
+    return openDbSafe().then(function (db) {
+      if (!db) return null;
+      var readPromise = new Promise(function (resolve) {
         try {
           var tx = db.transaction(HANDLE_STORE, 'readonly');
           var store = tx.objectStore(HANDLE_STORE);
@@ -66,6 +182,10 @@
           req.onsuccess = function () {
             if (req.result) {
               _baseDirHandle = req.result;
+              if (_baseDirHandle.name && !_baseDirName) {
+                _baseDirName = _baseDirHandle.name;
+                try { localStorage.setItem('sdmap_base_dir_name', _baseDirName); } catch (e) {}
+              }
               resolve(_baseDirHandle);
             } else {
               resolve(null);
@@ -76,72 +196,190 @@
           resolve(null);
         }
       });
-    });
-  }
-
-  // 루트 폴더 핸들 영구 저장
-  function saveBaseDirHandle(handle) {
-    _baseDirHandle = handle;
-    _baseDirName = handle.name || '선택된 폴더';
-    localStorage.setItem('sdmap_base_dir_name', _baseDirName);
-
-    return openDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction(HANDLE_STORE, 'readwrite');
-        var store = tx.objectStore(HANDLE_STORE);
-        store.put(handle, 'baseDirHandle');
-        tx.oncomplete = function () { resolve(); };
-        tx.onerror = function (e) { reject(e.target.error); };
+      return withTimeout(readPromise, FAST_TIMEOUT_MS, '__timeout__').then(function (res) {
+        if (res === '__timeout__') {
+          purgeDeadStorage('loadSavedBaseDirHandle timeout');
+          return null;
+        }
+        if (!res && _baseDirName) {
+          // 핸들이 없는데 이름만 남은 불일치 상태 정리
+          _baseDirName = '';
+          try { localStorage.removeItem('sdmap_base_dir_name'); } catch (e) {}
+        }
+        return res;
       });
     });
   }
 
-  // 루트 폴더 핸들 삭제 (디스크에서 삭제된 경우 등)
-  function clearBaseDirHandle() {
-    _baseDirHandle = null;
-    _baseDirName = '';
+  // 루트 폴더 핸들 영구 저장 (메모리 즉시 반영 + 백그라운드 DB 기록)
+  function saveBaseDirHandle(handle) {
+    _baseDirHandle = handle;
+    _baseDirName = (handle && handle.name) ? handle.name : '선택된 폴더';
+    _basePermissionGranted = true;
     _drawingFolderHandles = {};
+    _verifiedDrawings = {};
+    _lastBaseStatus = 'granted';
+
     try {
-      localStorage.removeItem('sdmap_base_dir_name');
+      localStorage.setItem('sdmap_base_dir_name', _baseDirName);
     } catch (e) {}
-    openDb().then(function (db) {
-      try {
-        var tx = db.transaction(HANDLE_STORE, 'readwrite');
-        tx.objectStore(HANDLE_STORE).clear();
-      } catch (e) {}
-    }).catch(function () {});
+
+    return openDbSafe().then(function (db) {
+      if (!db) return;
+      var writePromise = new Promise(function (resolve) {
+        try {
+          var tx = db.transaction(HANDLE_STORE, 'readwrite');
+          var store = tx.objectStore(HANDLE_STORE);
+          store.put(handle, 'baseDirHandle');
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { resolve(false); };
+        } catch (err) {
+          resolve(false);
+        }
+      });
+      return withTimeout(writePromise, FAST_TIMEOUT_MS, false);
+    });
+  }
+
+  // 안전한 queryPermission (무한 대기 시 죽은 핸들로 판정)
+  async function queryPermissionSafe(handle, readWrite) {
+    if (!handle || typeof handle.queryPermission !== 'function') return 'granted';
+    var mode = readWrite ? 'readwrite' : 'read';
+    var permPromise;
+    try {
+      permPromise = handle.queryPermission({ mode: mode });
+    } catch (e) {
+      return 'prompt';
+    }
+    var res = await withTimeout(permPromise, 1000, '__timeout__');
+    if (res === '__timeout__') {
+      purgeDeadStorage('queryPermission timeout');
+      return 'dead';
+    }
+    return res || 'prompt';
+  }
+
+  // 실제 디스크 상에 폴더가 살아있는지 빠르게 점검 (1초 제한)
+  async function probeDirectoryAlive(handle) {
+    if (!handle) return false;
+    var probePromise = (async function () {
+      if (typeof handle.values === 'function') {
+        var iter = handle.values();
+        await iter.next();
+      } else if (typeof handle.entries === 'function') {
+        var iter2 = handle.entries();
+        await iter2.next();
+      }
+      return 'alive';
+    })();
+
+    var status = await withTimeout(
+      probePromise.catch(function (err) {
+        if (err && err.name === 'NotFoundError') return 'not_found';
+        if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) return 'not_allowed';
+        return 'error';
+      }),
+      1000,
+      '__timeout__'
+    );
+
+    if (status === '__timeout__' || status === 'not_found') {
+      purgeDeadStorage('directory probe: ' + status);
+      return false;
+    }
+    if (status === 'not_allowed') {
+      _basePermissionGranted = false;
+      _lastBaseStatus = 'prompt';
+      return false;
+    }
+    return status === 'alive';
   }
 
   // 폴더 읽기/쓰기 권한 검사 및 요청
   async function verifyPermission(handle, readWrite) {
     if (!handle) return false;
-    var options = { mode: readWrite ? 'readwrite' : 'read' };
+    var perm = await queryPermissionSafe(handle, readWrite);
+    if (perm === 'dead') return false;
+    if (perm === 'granted') {
+      if (readWrite && handle === _baseDirHandle) _basePermissionGranted = true;
+      return true;
+    }
     try {
-      if ((await handle.queryPermission(options)) === 'granted') {
-        return true;
-      }
-      if ((await handle.requestPermission(options)) === 'granted') {
-        return true;
-      }
-    } catch (e) {
-      // 비동기 컨텍스트(User activation required)로 인해 팝업이 차단된 경우에도 읽기 권한이 이미 있다면 통과
-      try {
-        if ((await handle.queryPermission({ mode: 'read' })) === 'granted') {
+      if (typeof handle.requestPermission === 'function') {
+        var reqPerm = await withTimeout(
+          handle.requestPermission({ mode: readWrite ? 'readwrite' : 'read' }),
+          15000,
+          'denied'
+        );
+        if (reqPerm === 'granted') {
+          if (readWrite && handle === _baseDirHandle) _basePermissionGranted = true;
           return true;
         }
-      } catch (qe) {}
-      console.warn('[localFs] 권한 요청 중 예외:', e);
+      }
+    } catch (e) {
+      if (!readWrite) {
+        var rPerm = await queryPermissionSafe(handle, false);
+        if (rPerm === 'granted') return true;
+      }
     }
     return false;
   }
 
-  // 사용자에게 저장소 루트 작업 폴더 선택 요청
-  async function pickBaseDirectory() {
+  /**
+   * [사용자 버튼 터치 직후 동기 호출 전용 #1]
+   * 기존에 저장된 _baseDirHandle에 대해 선행 await 없이 첫 줄에서 즉시 requestPermission 실행
+   */
+  async function requestExistingBasePermission(drawingName) {
+    if (!_baseDirHandle || typeof _baseDirHandle.requestPermission !== 'function') {
+      return false;
+    }
+    try {
+      // ★ 안드로이드 크롬 User Activation 유지를 위해 선행 await 없이 즉시 호출!
+      var permPromise = _baseDirHandle.requestPermission({ mode: 'readwrite' });
+      var perm = await withTimeout(permPromise, 15000, '__timeout__');
+      if (perm === '__timeout__') {
+        purgeDeadStorage('requestPermission timeout');
+        return false;
+      }
+      if (perm !== 'granted') {
+        _basePermissionGranted = false;
+        _lastBaseStatus = perm || 'prompt';
+        return false;
+      }
+
+      var alive = await probeDirectoryAlive(_baseDirHandle);
+      if (!alive) return false;
+
+      _basePermissionGranted = true;
+      _baseDirName = _baseDirHandle.name || _baseDirName || '작업폴더';
+      try { localStorage.setItem('sdmap_base_dir_name', _baseDirName); } catch (e) {}
+
+      if (drawingName) {
+        var folder = await ensureDrawingSubfolderInternal(drawingName);
+        if (!folder) return false;
+      }
+      _lastBaseStatus = 'granted';
+      return true;
+    } catch (err) {
+      console.warn('[localFs] 기존 폴더 권한 승인 실패:', err);
+      if (err && err.name === 'NotFoundError') {
+        clearBaseDirHandle();
+      }
+      return false;
+    }
+  }
+
+  /**
+   * [사용자 버튼 터치 직후 동기 호출 전용 #2]
+   * 선행 await 없이 첫 줄에서 즉시 window.showDirectoryPicker 실행 (안드로이드 보안 차단 원천 해결)
+   */
+  async function pickBaseDirectory(drawingName) {
     if (!isSupported()) {
       alert('현재 브라우저에서는 실제 폴더 저장 기능(File System Access API)을 지원하지 않습니다.\n안드로이드 Chrome 최신 버전을 권장합니다.');
       return null;
     }
     try {
+      // ★ 안드로이드 크롬 User Activation 유지를 위해 선행 await 없이 즉시 호출!
       var handle = await window.showDirectoryPicker({
         id: 'sdmap_survey_root',
         mode: 'readwrite',
@@ -149,21 +387,20 @@
       });
       if (handle) {
         await saveBaseDirHandle(handle);
-        alert(
-          '저장 폴더가 성공적으로 설정되었습니다:\n📁 ' + handle.name + '\n\n' +
-          '이제 도면을 열 때마다 [' + handle.name + '] 폴더 안에 [도면명] 전용 폴더가 100% 자동 생성되어 사진과 제원 데이터가 안전하게 저장됩니다.'
-        );
+        if (drawingName) {
+          await ensureDrawingSubfolderInternal(drawingName);
+        }
         return handle;
       }
     } catch (err) {
-      if (err.name !== 'AbortError') {
+      if (err && err.name !== 'AbortError') {
         console.error('[localFs] 폴더 선택 실패:', err);
-        var msg = (err.message || '').toLowerCase();
-        if (err.name === 'SecurityError' || err.name === 'NotAllowedError' || msg.indexOf('not allowed') !== -1 || msg.indexOf('security') !== -1) {
+        var msg = String((err && err.message) || '').toLowerCase();
+        if (err.name === 'SecurityError' || err.name === 'NotAllowedError' || msg.indexOf('not allowed') !== -1 || msg.indexOf('security') !== -1 || msg.indexOf('gesture') !== -1) {
           alert(
             '⚠️ 선택하신 폴더는 안드로이드 보안 정책에 의해 접근이 차단되었습니다.\n\n' +
-            '• [다운로드(Download)] 폴더는 시스템 보안상 브라우저 접근이 금지되어 있습니다.\n' +
-            '• 반드시 스마트폰의 [문서(Documents)] 폴더 안이나 [내장 메모리] 아래에 작업 폴더(예: 평택)를 생성하여 선택해 주세요.'
+            '• [다운로드(Download)] 폴더나 시스템 루트는 보안상 브라우저 접근이 금지되어 있습니다.\n' +
+            '• 반드시 스마트폰의 [문서(Documents)] 폴더 안이나 [내장 메모리] 아래에 새 작업 폴더(예: 평택)를 만들어 선택해 주세요.'
           );
         } else {
           alert('폴더를 선택하지 못했습니다:\n' + (err.message || err));
@@ -173,11 +410,25 @@
     return null;
   }
 
-  // 폴더/파일명 안전화 (확장자 제거 및 특수문자 변환)
-  function sanitizeDrawingName(dxfFullName) {
-    if (!dxfFullName) return '미지정도면';
-    var clean = dxfFullName.replace(/\.[^/.]+$/, ''); // 확장자 제거
-    return clean.replace(/[\\/:*?"<>|]/g, '_').trim();
+  // 내부 전용: 이미 권한이 승인된 _baseDirHandle 아래에 [도면명] 서브폴더 생성/연결
+  async function ensureDrawingSubfolderInternal(drawingName) {
+    if (!drawingName || !_baseDirHandle) return null;
+    var cleanName = sanitizeDrawingName(drawingName);
+    try {
+      var subPromise = _baseDirHandle.getDirectoryHandle(cleanName, { create: true });
+      var subFolder = await withTimeout(subPromise, FAST_TIMEOUT_MS, null);
+      if (subFolder) {
+        _drawingFolderHandles[cleanName] = subFolder;
+        _verifiedDrawings[cleanName] = true;
+        _lastBaseStatus = 'granted';
+        saveDrawingFolderHandle(cleanName, subFolder).catch(function () {});
+        return subFolder;
+      }
+    } catch (e) {
+      console.warn('[localFs] 도면 서브폴더 생성 실패:', cleanName, e);
+    }
+    delete _verifiedDrawings[cleanName];
+    return null;
   }
 
   // 루트 폴더 핸들 가져오기 (권한 검증 포함)
@@ -187,21 +438,24 @@
       _baseDirHandle = await loadSavedBaseDirHandle();
     }
     if (!_baseDirHandle) return null;
+
+    if (readWrite && _basePermissionGranted) {
+      return _baseDirHandle;
+    }
+
     var hasPermission = await verifyPermission(_baseDirHandle, readWrite);
     if (!hasPermission) return null;
     return _baseDirHandle;
   }
-
-  // 도면별 독립 폴더 핸들 맵 (도면명 -> DirectoryHandle)
-  var _drawingFolderHandles = {};
 
   // 도면별 폴더 핸들 영구 저장
   async function saveDrawingFolderHandle(drawingName, handle) {
     if (!drawingName || !handle) return;
     var cleanName = sanitizeDrawingName(drawingName);
     _drawingFolderHandles[cleanName] = handle;
-    return openDb().then(function (db) {
-      return new Promise(function (resolve) {
+    return openDbSafe().then(function (db) {
+      if (!db) return;
+      var p = new Promise(function (resolve) {
         try {
           var tx = db.transaction(HANDLE_STORE, 'readwrite');
           tx.objectStore(HANDLE_STORE).put(handle, 'folder_' + cleanName);
@@ -209,6 +463,7 @@
           tx.onerror = function () { resolve(); };
         } catch (e) { resolve(); }
       });
+      return withTimeout(p, FAST_TIMEOUT_MS, undefined);
     });
   }
 
@@ -218,8 +473,9 @@
     var cleanName = sanitizeDrawingName(drawingName);
     if (_drawingFolderHandles[cleanName]) return _drawingFolderHandles[cleanName];
 
-    return openDb().then(function (db) {
-      return new Promise(function (resolve) {
+    return openDbSafe().then(function (db) {
+      if (!db) return null;
+      var p = new Promise(function (resolve) {
         try {
           var tx = db.transaction(HANDLE_STORE, 'readonly');
           var req = tx.objectStore(HANDLE_STORE).get('folder_' + cleanName);
@@ -234,10 +490,11 @@
           req.onerror = function () { resolve(null); };
         } catch (e) { resolve(null); }
       });
+      return withTimeout(p, FAST_TIMEOUT_MS, null);
     });
   }
 
-  // 도면별 서브폴더 핸들 가져오기 (없으면 부모 폴더에서 자동 생성/연결)
+  // 도면별 서브폴더 핸들 가져오기 (autoCreate=false일 때는 절대 권한 팝업을 띄우지 않고 타임아웃 내 반환)
   async function getDrawingFolder(drawingName, autoCreate) {
     if (autoCreate === undefined) autoCreate = true;
     if (!drawingName) return null;
@@ -245,221 +502,222 @@
     var cleanName = sanitizeDrawingName(drawingName);
     var isWrite = !!autoCreate;
 
-    // 1. 메모리 및 IndexedDB 캐시 확인
-    var cached = _drawingFolderHandles[cleanName];
-    if (!cached) {
-      cached = await loadDrawingFolderHandle(cleanName);
-    }
-    if (cached) {
-      if (!isWrite) {
-        // 읽기 전용 경로: 권한이 이미 granted일 때만 반환 (안드로이드 크롬 미허용 핸들 대기 멈춤 차단)
-        try {
-          if (typeof cached.queryPermission === 'function') {
-            var readPerm = await cached.queryPermission({ mode: 'read' });
-            if (readPerm !== 'granted') return null;
-          }
-        } catch (pe) {
-          return null;
-        }
-        return cached;
-      }
-      try {
-        if (typeof cached.values === 'function') {
-          var it = cached.values();
-          await it.next();
-        }
-        return cached; // 실제 디스크에 정상 존재
-      } catch (e) {
-        delete _drawingFolderHandles[cleanName];
-      }
+    if (isWrite && _baseDirHandle && _basePermissionGranted && _drawingFolderHandles[cleanName] && _verifiedDrawings[cleanName]) {
+      return _drawingFolderHandles[cleanName];
     }
 
-    // 2. 루트 작업 폴더(예: 평택) 가져오기
-    var baseDir = null;
+    if (!_baseDirHandle) {
+      _baseDirHandle = await loadSavedBaseDirHandle();
+    }
+    if (!_baseDirHandle) return null;
+
     if (!isWrite) {
-      // 읽기 경로: 이미 로드된 핸들 재사용하되 권한이 granted일 때만 접근
-      if (!_baseDirHandle) {
-        _baseDirHandle = await loadSavedBaseDirHandle();
-      }
-      baseDir = _baseDirHandle;
-      if (baseDir && typeof baseDir.queryPermission === 'function') {
-        try {
-          var basePerm = await baseDir.queryPermission({ mode: 'read' });
-          if (basePerm !== 'granted') return null;
-        } catch (bpe) {
-          return null;
+      var rPerm = await queryPermissionSafe(_baseDirHandle, false);
+      if (rPerm !== 'granted') return null;
+      try {
+        var subRead = await withTimeout(_baseDirHandle.getDirectoryHandle(cleanName, { create: false }), FAST_TIMEOUT_MS, null);
+        if (subRead) {
+          _drawingFolderHandles[cleanName] = subRead;
+          return subRead;
         }
-      }
-    } else {
-      // 쓰기 경로: 권한 확인 및 필요 시 요청
-      baseDir = await getBaseDirectory(true);
-    }
-    if (!baseDir) return null;
-
-    // 3. 루트 작업 폴더 아래에서 [도면명] 서브폴더 가져오기 / 자동 생성
-    try {
-      var subFolder = await baseDir.getDirectoryHandle(cleanName, { create: autoCreate });
-      if (subFolder) {
-        _drawingFolderHandles[cleanName] = subFolder;
-        saveDrawingFolderHandle(cleanName, subFolder).catch(function () {});
-        return subFolder;
-      }
-    } catch (e) {
-      if (e.name === 'NotFoundError') {
-        delete _drawingFolderHandles[cleanName];
-      } else {
-        console.warn('[localFs] 도면 폴더 접근/생성 실패:', e);
-      }
+      } catch (re) {}
       return null;
     }
-    return null;
+
+    // 쓰기 모드: 이미 권한이 있는지 먼저 확인
+    var wPerm = _basePermissionGranted ? 'granted' : await queryPermissionSafe(_baseDirHandle, true);
+    if (wPerm === 'dead') return null;
+    if (wPerm !== 'granted') {
+      var ok = await verifyPermission(_baseDirHandle, true);
+      if (!ok) return null;
+    }
+    _basePermissionGranted = true;
+    return await ensureDrawingSubfolderInternal(drawingName);
   }
 
-  // 저장 환경 사전 철저 검사 (촬영/저장 전 실행: 정상 저장이 보장되지 않으면 작업을 원천 차단)
-  async function ensureStorageReady(drawingName) {
+  /**
+   * 도면 로드 직후 호출되는 비대화형 준비 함수:
+   * - 응답 없는 핸들은 1.2초 내 자동 청소
+   * - 이미 쓰기 권한이 허용된 기준 폴더가 있다면 [도면명] 서브폴더까지 즉시 자동 생성하여 0초 촬영 대기 상태로 전환!
+   */
+  async function prepareDrawingStorage(drawingName) {
     if (!isSupported()) {
-      return true; // File System Access API 미지원 환경(iOS 등)은 IndexedDB 모드로 작업 허용
+      _lastBaseStatus = 'unsupported';
+      return 'unsupported';
     }
-
     if (!drawingName) {
-      alert('작업 대상 도면이 지정되지 않았습니다.');
-      return false;
+      _lastBaseStatus = 'no_drawing';
+      return 'no_drawing';
     }
 
-    var cleanName = sanitizeDrawingName(drawingName);
-
-    // 1. 루트 작업 폴더(예: 평택)가 설정되어 있는지 및 권한 검사
-    var baseDir = await getBaseDirectory(true);
-    if (!baseDir) {
-      var proceed = confirm(
-        '⚠️ 사진 및 데이터를 저장할 상위 작업 폴더(예: 평택)가 설정되지 않았거나 접근 권한이 필요합니다.\n\n' +
-        '• 선택한 작업 폴더 바로 아래에 [' + cleanName + '] 전용 폴더가 자동 생성되어 저장됩니다.\n\n' +
-        '⚠️ 중요: 안드로이드 보안 정책상 [다운로드] 폴더는 접근이 차단됩니다.\n' +
-        '반드시 [문서(Documents)] 폴더 안이나 [내장 메모리] 아래의 폴더를 선택해 주세요.\n\n' +
-        '작업 저장 폴더를 선택(또는 권한 허용)하시겠습니까?'
-      );
-      if (proceed) {
-        baseDir = await pickBaseDirectory();
-      }
-      if (!baseDir) {
-        alert('⚠️ 저장 폴더가 지정되지 않아 사진 촬영 및 저장을 진행할 수 없습니다.');
-        return false;
+    var status = await checkFolderStatus(drawingName);
+    if (status === 'sub_not_created' && _baseDirHandle && _basePermissionGranted) {
+      var created = await ensureDrawingSubfolderInternal(drawingName);
+      if (created) {
+        _lastBaseStatus = 'granted';
+        return 'granted';
       }
     }
-
-    // 2. 도면 전용 폴더 자동 생성 및 연결 (create: true)
-    var folder = await getDrawingFolder(drawingName, true);
-    if (!folder) {
-      alert('⚠️ 도면 저장 폴더를 생성하거나 접근할 수 없습니다. 저장 폴더를 다시 지정해 주세요.');
-      var newBase = await pickBaseDirectory();
-      if (newBase) {
-        folder = await getDrawingFolder(drawingName, true);
-      }
-      if (!folder) {
-        alert('⚠️ 저장 폴더 환경이 준비되지 않아 작업을 진행할 수 없습니다.');
-        return false;
-      }
-    }
-
-    return true;
+    return status;
   }
 
-  // 폴더 권한 및 상태 비동기 쿼리 (실제 디스크 존재 여부까지 100% 검증)
+  // 폴더 권한 및 디스크 존재 여부 비동기 점검 (최대 1.2초 내 100% 종료 보장)
   async function checkFolderStatus(drawingName) {
-    if (!isSupported()) return 'unsupported';
-    if (!drawingName) return 'no_drawing';
+    if (!isSupported()) {
+      _lastBaseStatus = 'unsupported';
+      return 'unsupported';
+    }
+    if (!drawingName) {
+      _lastBaseStatus = 'no_drawing';
+      return 'no_drawing';
+    }
     var cleanName = sanitizeDrawingName(drawingName);
 
     if (!_baseDirHandle) {
       _baseDirHandle = await loadSavedBaseDirHandle();
     }
-    if (!_baseDirHandle) return 'no_folder';
+    if (!_baseDirHandle) {
+      _basePermissionGranted = false;
+      delete _verifiedDrawings[cleanName];
+      _lastBaseStatus = 'no_folder';
+      return 'no_folder';
+    }
 
-    // 1. 루트 작업 폴더(예: 평택) 권한 확인
-    var perm = 'prompt';
-    try {
-      perm = await _baseDirHandle.queryPermission({ mode: 'readwrite' });
-    } catch (e) {
-      perm = 'prompt';
+    // 1. 루트 작업 폴더 권한 확인 (1초 타임아웃)
+    var perm = await queryPermissionSafe(_baseDirHandle, true);
+    if (perm === 'dead' || !_baseDirHandle) {
+      _basePermissionGranted = false;
+      delete _verifiedDrawings[cleanName];
+      _lastBaseStatus = 'no_folder';
+      return 'no_folder';
     }
     if (perm !== 'granted') {
-      return perm; // 'prompt' 또는 'denied'
+      _basePermissionGranted = false;
+      delete _verifiedDrawings[cleanName];
+      _lastBaseStatus = perm; // 'prompt' 또는 'denied'
+      return perm;
     }
 
-    // 2. 루트 폴더가 실제 디스크에 존재하는지 검증 (디스크에서 삭제된 경우 NotFoundError)
-    try {
-      if (typeof _baseDirHandle.values === 'function') {
-        var iter = _baseDirHandle.values();
-        await iter.next();
-      } else if (typeof _baseDirHandle.entries === 'function') {
-        var iter2 = _baseDirHandle.entries();
-        await iter2.next();
-      }
-    } catch (e) {
-      if (e.name === 'NotFoundError') {
-        clearBaseDirHandle();
-        return 'no_folder';
-      }
+    // 2. 루트 폴더 실제 디스크 존재 여부 확인 (1초 타임아웃)
+    var alive = await probeDirectoryAlive(_baseDirHandle);
+    if (!alive || !_baseDirHandle) {
+      _basePermissionGranted = false;
+      delete _verifiedDrawings[cleanName];
+      _lastBaseStatus = _baseDirHandle ? 'prompt' : 'no_folder';
+      return _lastBaseStatus;
     }
 
-    // 3. 도면 서브폴더(예: 01)가 실제 디스크에 존재하는지 확인
+    _basePermissionGranted = true;
+    if (_baseDirHandle.name && _baseDirName !== _baseDirHandle.name) {
+      _baseDirName = _baseDirHandle.name;
+      try { localStorage.setItem('sdmap_base_dir_name', _baseDirName); } catch (e) {}
+    }
+
+    // 3. 도면 서브폴더 존재 확인
     try {
-      var sub = await _baseDirHandle.getDirectoryHandle(cleanName, { create: false });
-      if (sub) {
-        _drawingFolderHandles[cleanName] = sub;
-        return 'granted'; // 상위 폴더 및 도면 서브폴더 모두 디스크에 정상 존재!
+      var subCheckPromise = _baseDirHandle.getDirectoryHandle(cleanName, { create: false }).then(
+        function (sub) { return { ok: true, sub: sub }; },
+        function (err) { return { ok: false, err: err }; }
+      );
+      var subRes = await withTimeout(subCheckPromise, FAST_TIMEOUT_MS, { ok: false, timeout: true });
+      if (subRes && subRes.ok && subRes.sub) {
+        _drawingFolderHandles[cleanName] = subRes.sub;
+        _verifiedDrawings[cleanName] = true;
+        _lastBaseStatus = 'granted';
+        return 'granted';
       }
-    } catch (e) {
-      if (e.name === 'NotFoundError') {
+      if (subRes && subRes.err && subRes.err.name === 'NotFoundError') {
         delete _drawingFolderHandles[cleanName];
-        return 'sub_not_created'; // 상위 평택은 정상이지만 01 폴더는 디스크에 없음(생성 대기)
+        delete _verifiedDrawings[cleanName];
+        _lastBaseStatus = 'sub_not_created';
+        return 'sub_not_created';
       }
-    }
+    } catch (e) {}
 
+    delete _verifiedDrawings[cleanName];
+    _lastBaseStatus = 'prompt';
     return 'prompt';
+  }
+
+  // 기존 호환용 ensureStorageReady
+  async function ensureStorageReady(drawingName) {
+    if (!isSupported()) return true;
+    if (!drawingName) return false;
+    if (isReadySync(drawingName)) return true;
+    var st = await prepareDrawingStorage(drawingName);
+    return st === 'granted';
+  }
+
+  // 0.0ms 동기 준비 상태 조회 (촬영/조사 시작 게이트 전용)
+  function isReadySync(drawingName) {
+    if (!isSupported()) return true;
+    if (!drawingName) return false;
+    var cleanName = sanitizeDrawingName(drawingName);
+    return !!(_baseDirHandle && _basePermissionGranted && _verifiedDrawings[cleanName]);
+  }
+
+  // 기존 폴더 핸들이 메모리에 로드되어 있고 권한 재승인('prompt')만 필요한지 동기 조회
+  function hasPendingHandleSync() {
+    return !!(_baseDirHandle && !_basePermissionGranted);
+  }
+
+  function getLastStatus() {
+    return _lastBaseStatus;
   }
 
   // 사진 파일을 도면 폴더에 직접 저장
   async function savePhotoFile(drawingName, fileName, blob) {
+    if (!drawingName || !fileName || !blob) return false;
     var folderHandle = await getDrawingFolder(drawingName, true);
     if (!folderHandle) return false;
 
-    try {
+    var writeOp = (async function () {
       var fileHandle = await folderHandle.getFileHandle(fileName, { create: true });
       var writable = await fileHandle.createWritable();
       await writable.write(blob);
       await writable.close();
       return true;
-    } catch (err) {
-      console.error('[localFs] 사진 파일 저장 실패:', fileName, err);
-      return false;
-    }
+    })();
+
+    var ok = await withTimeout(
+      writeOp.catch(function (err) {
+        console.error('[localFs] 사진 파일 저장 실패:', fileName, err);
+        return false;
+      }),
+      WRITE_TIMEOUT_MS,
+      false
+    );
+    return ok === true;
   }
 
   // 도면 폴더 내의 메타데이터 JSON 파일 저장
   async function saveMetadataFile(drawingName, metadata) {
+    if (!drawingName || !metadata) return false;
     var folderHandle = await getDrawingFolder(drawingName, true);
     if (!folderHandle) return false;
 
     var cleanName = sanitizeDrawingName(drawingName);
     var metaFileName = cleanName + '_metadata.json';
-    try {
+
+    var writeOp = (async function () {
       var jsonStr = JSON.stringify(metadata, null, 2);
       var blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
-
-      // [0925_01 최적화] 도면명_metadata.json 단일 파일로 깔끔하게 저장 (중복 metadata.json 제거)
       var fileHandle = await folderHandle.getFileHandle(metaFileName, { create: true });
       var writable = await fileHandle.createWritable();
       await writable.write(blob);
       await writable.close();
-
-
-
       return true;
-    } catch (err) {
-      console.error('[localFs] 메타데이터 저장 실패:', err);
-      return false;
-    }
+    })();
+
+    var ok = await withTimeout(
+      writeOp.catch(function (err) {
+        console.error('[localFs] 메타데이터 저장 실패:', err);
+        return false;
+      }),
+      WRITE_TIMEOUT_MS,
+      false
+    );
+    return ok === true;
   }
 
   // 도면 폴더 내의 메타데이터 JSON 읽기
@@ -470,7 +728,7 @@
     var cleanName = sanitizeDrawingName(drawingName);
     var metaFileName = cleanName + '_metadata.json';
 
-    try {
+    var readOp = (async function () {
       var fileHandle = null;
       try {
         fileHandle = await folderHandle.getFileHandle(metaFileName);
@@ -480,12 +738,12 @@
       var file = await fileHandle.getFile();
       var text = await file.text();
       return JSON.parse(text);
-    } catch (err) {
-      return null;
-    }
+    })();
+
+    return await withTimeout(readOp.catch(function () { return null; }), 2000, null);
   }
 
-  // [0925_01 혁신] 디렉토리 핸들 내에서 타임스탬프 불일치/이전 파일명 패턴 자동 감지 및 스마트 복구 검색
+  // 디렉토리 핸들 내에서 타임스탬프 불일치/이전 파일명 패턴 자동 감지 및 스마트 복구 검색
   async function findMatchingPhotoInFolder(dirHandle, targetFileName) {
     if (!dirHandle || !targetFileName) return null;
     var targetLower = targetFileName.toLowerCase();
@@ -494,14 +752,12 @@
     var targetNum = '';
     var targetSubIdx = null;
 
-    // Subphoto: _photo_[num]_[subIdx]_[timestamp].jpg OR _photo_[num]_[subIdx].jpg
     var mSub = targetFileName.match(/_photo_([^_]+)_(\d{1,4})_\d{10,14}\.jpg$/i) || targetFileName.match(/_photo_([^_]+)_(\d{1,4})\.jpg$/i);
     if (mSub) {
       isSub = true;
       targetNum = mSub[1];
       targetSubIdx = mSub[2];
     } else {
-      // Main photo: _photo_[num]_[timestamp].jpg OR _photo_[num].jpg
       var mMain = targetFileName.match(/_photo_([^_]+)_\d{10,14}\.jpg$/i) || targetFileName.match(/_photo_([^_]+)\.jpg$/i);
       if (mMain) {
         targetNum = mMain[1];
@@ -519,7 +775,7 @@
     }
 
     var entries = [];
-    try {
+    var scanOk = await withTimeout((async function () {
       if (typeof dirHandle.values === 'function') {
         var it = dirHandle.values();
         var next = await it.next();
@@ -530,15 +786,15 @@
           next = await it.next();
         }
       }
-    } catch (e) {
-      return null;
-    }
+      return true;
+    })().catch(function () { return false; }), 2000, false);
 
-    // 1단계: 대소문자 무시 일치
+    if (!scanOk) return null;
+
     for (var i = 0; i < entries.length; i++) {
       if (entries[i].name.toLowerCase() === targetLower) {
         try {
-          var f = await entries[i].getFile();
+          var f = await withTimeout(entries[i].getFile(), 1500, null);
           if (f) {
             f.actualFileName = entries[i].name;
             return f;
@@ -549,7 +805,6 @@
 
     if (!targetNum) return null;
 
-    // 2단계: 사진번호 및 서브인덱스 기반 스마트 패턴 매칭
     for (var j = 0; j < entries.length; j++) {
       var name = entries[j].name;
       var nameLower = name.toLowerCase();
@@ -561,7 +816,7 @@
         var subPattern3 = targetNum + '_' + targetSubIdx + '.';
         if (name.indexOf(subPattern1) !== -1 || nameLower.indexOf(subPattern2) !== -1 || nameLower.indexOf(subPattern3) === 0) {
           try {
-            var sf = await entries[j].getFile();
+            var sf = await withTimeout(entries[j].getFile(), 1500, null);
             if (sf) {
               sf.actualFileName = name;
               return sf;
@@ -573,7 +828,7 @@
         var mainSimple = new RegExp('^' + targetNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.jpg$', 'i');
         if (mainRegex.test(name) || mainSimple.test(name)) {
           try {
-            var mf = await entries[j].getFile();
+            var mf = await withTimeout(entries[j].getFile(), 1500, null);
             if (mf) {
               mf.actualFileName = name;
               return mf;
@@ -583,7 +838,7 @@
           var checkSub = name.match(new RegExp('_photo_' + targetNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '_(\\d+)_'));
           if (!checkSub || checkSub[1].length >= 10) {
             try {
-              var mf2 = await entries[j].getFile();
+              var mf2 = await withTimeout(entries[j].getFile(), 1500, null);
               if (mf2) {
                 mf2.actualFileName = name;
                 return mf2;
@@ -603,12 +858,14 @@
     var folderHandle = await getDrawingFolder(drawingName, true);
     if (!folderHandle) return false;
     try {
-      var oldHandle = await folderHandle.getFileHandle(oldFileName, { create: false });
+      var oldHandle = await withTimeout(folderHandle.getFileHandle(oldFileName, { create: false }), FAST_TIMEOUT_MS, null);
+      if (!oldHandle) return false;
       if (typeof oldHandle.move === 'function') {
-        await oldHandle.move(newFileName);
+        await withTimeout(oldHandle.move(newFileName), WRITE_TIMEOUT_MS, null);
         return true;
       }
-      var oldFile = await oldHandle.getFile();
+      var oldFile = await withTimeout(oldHandle.getFile(), FAST_TIMEOUT_MS, null);
+      if (!oldFile) return false;
       var newHandle = await folderHandle.getFileHandle(newFileName, { create: true });
       var writable = await newHandle.createWritable();
       await writable.write(oldFile);
@@ -621,59 +878,53 @@
     }
   }
 
-  // 도면 폴더에서 사진 Blob 가져오기 (정확한 파일명 및 타임스탬프 불일치 스마트 자동 복구)
+  // 도면 폴더에서 사진 Blob 가져오기
   async function getPhotoBlob(drawingName, fileName) {
     if (!drawingName || !fileName) return null;
 
-    // 1. 도면 서브폴더(예: 01)에서 검색
     var folderHandle = await getDrawingFolder(drawingName, false);
     if (folderHandle) {
-      // 1-1. 정확한 파일명 매칭 우선 시도
       try {
-        var fileHandle = await folderHandle.getFileHandle(fileName, { create: false });
-        var file = await fileHandle.getFile();
-        if (file) {
-          file.actualFileName = fileName;
-          return file;
+        var fileHandle = await withTimeout(folderHandle.getFileHandle(fileName, { create: false }), FAST_TIMEOUT_MS, null);
+        if (fileHandle) {
+          var file = await withTimeout(fileHandle.getFile(), FAST_TIMEOUT_MS, null);
+          if (file) {
+            file.actualFileName = fileName;
+            return file;
+          }
         }
       } catch (err) {}
 
-      // 1-2. 타임스탬프 불일치/이전 파일명 스마트 자동 복구 검색
       try {
         var foundFile = await findMatchingPhotoInFolder(folderHandle, fileName);
-        if (foundFile) {
-          console.log('[localFs] 서브폴더에서 대체 사진 파일 자동 매칭 성공:', fileName, '->', foundFile.actualFileName);
-          return foundFile;
-        }
-      } catch (scanErr) {
-        console.warn('[localFs] 서브폴더 스마트 검색 예외:', scanErr);
-      }
+        if (foundFile) return foundFile;
+      } catch (scanErr) {}
     }
 
-    // 2. 상위 루트 작업 폴더(예: 평택)에서 검색 (이전 버전 호환성)
     if (!_baseDirHandle) {
       _baseDirHandle = await loadSavedBaseDirHandle();
     }
     if (_baseDirHandle) {
-      try {
-        var rootFileHandle = await _baseDirHandle.getFileHandle(fileName, { create: false });
-        var rootFile = await rootFileHandle.getFile();
-        if (rootFile) {
-          rootFile.actualFileName = fileName;
-          return rootFile;
-        }
-      } catch (e) {}
+      var rPerm = await queryPermissionSafe(_baseDirHandle, false);
+      if (rPerm === 'granted') {
+        try {
+          var rootFileHandle = await withTimeout(_baseDirHandle.getFileHandle(fileName, { create: false }), FAST_TIMEOUT_MS, null);
+          if (rootFileHandle) {
+            var rootFile = await withTimeout(rootFileHandle.getFile(), FAST_TIMEOUT_MS, null);
+            if (rootFile) {
+              rootFile.actualFileName = fileName;
+              return rootFile;
+            }
+          }
+        } catch (e) {}
 
-      try {
-        var rootFound = await findMatchingPhotoInFolder(_baseDirHandle, fileName);
-        if (rootFound) {
-          console.log('[localFs] 루트폴더에서 대체 사진 파일 자동 매칭 성공:', fileName, '->', rootFound.actualFileName);
-          return rootFound;
-        }
-      } catch (scanErr2) {}
+        try {
+          var rootFound = await findMatchingPhotoInFolder(_baseDirHandle, fileName);
+          if (rootFound) return rootFound;
+        } catch (scanErr2) {}
+      }
     }
 
-    console.warn('[localFs] 사진 파일 읽기 실패:', fileName);
     return null;
   }
 
@@ -681,57 +932,52 @@
   async function deletePhotoFile(drawingName, fileName) {
     var folderHandle = await getDrawingFolder(drawingName, false);
     if (!folderHandle) return false;
-
     try {
-      await folderHandle.removeEntry(fileName);
+      await withTimeout(folderHandle.removeEntry(fileName), WRITE_TIMEOUT_MS, null);
       return true;
     } catch (err) {
-      console.warn('[localFs] 사진 파일 삭제 실패:', fileName, err);
       return false;
     }
   }
 
   // 도면 폴더 전체(사진 및 메타데이터 일괄) 삭제
   async function deleteDrawingFiles(drawingName) {
-    var baseDir = await getBaseDirectory();
+    var baseDir = await getBaseDirectory(true);
     if (!baseDir) return false;
 
     var cleanName = sanitizeDrawingName(drawingName);
+    delete _verifiedDrawings[cleanName];
+    delete _drawingFolderHandles[cleanName];
+
     try {
       if (typeof baseDir.removeEntry === 'function') {
         try {
-          await baseDir.removeEntry(cleanName, { recursive: true });
-          console.log('[localFs] 도면 폴더 일괄 삭제 완료:', cleanName);
+          await withTimeout(baseDir.removeEntry(cleanName, { recursive: true }), WRITE_TIMEOUT_MS, null);
           return true;
-        } catch (subErr) {
-          // 재귀 삭제 실패 시 하위 파일 개별 순회 삭제 시도
-        }
+        } catch (subErr) {}
       }
-
       var folderHandle = await getDrawingFolder(drawingName, false);
-      if (folderHandle) {
-        if (folderHandle.values) {
-          for await (var entry of folderHandle.values()) {
-            try {
-              await folderHandle.removeEntry(entry.name, { recursive: entry.kind === 'directory' });
-            } catch (delErr) {
-              console.warn('[localFs] 파일 삭제 실패:', entry.name, delErr);
-            }
-          }
+      if (folderHandle && folderHandle.values) {
+        for await (var entry of folderHandle.values()) {
+          try {
+            await folderHandle.removeEntry(entry.name, { recursive: entry.kind === 'directory' });
+          } catch (delErr) {}
         }
       }
       return true;
     } catch (err) {
-      console.warn('[localFs] 도면 폴더 삭제 중 오류:', err);
       return false;
     }
   }
 
-
-
-  // 현재 루트 저장소 상태 확인 및 반환
+  // 현재 루트 저장소 이름 반환
   function getBaseDirName() {
-    return _baseDirName || localStorage.getItem('sdmap_base_dir_name') || '';
+    if (_baseDirHandle && _baseDirHandle.name) return _baseDirHandle.name;
+    try {
+      return _baseDirName || localStorage.getItem('sdmap_base_dir_name') || '';
+    } catch (e) {
+      return _baseDirName || '';
+    }
   }
 
   // 외부 공개 API
@@ -739,6 +985,11 @@
     isSupported: isSupported,
     isIOS: isIOS,
     pickBaseDirectory: pickBaseDirectory,
+    requestExistingBasePermission: requestExistingBasePermission,
+    prepareDrawingStorage: prepareDrawingStorage,
+    isReadySync: isReadySync,
+    hasPendingHandleSync: hasPendingHandleSync,
+    getLastStatus: getLastStatus,
     loadSavedBaseDirHandle: loadSavedBaseDirHandle,
     verifyPermission: verifyPermission,
     getDrawingFolder: getDrawingFolder,
@@ -757,13 +1008,27 @@
     sanitizeDrawingName: sanitizeDrawingName,
     getDrawingFolderName: sanitizeDrawingName,
     hasBaseDir: function () {
-      return !!(_baseDirHandle || localStorage.getItem('sdmap_base_dir_name'));
+      try {
+        return !!(_baseDirHandle || _baseDirName || localStorage.getItem('sdmap_base_dir_name'));
+      } catch (e) {
+        return !!(_baseDirHandle || _baseDirName);
+      }
     }
   };
 
-  // 초기화 시 기존 저장된 핸들 로드 시도
+  // 앱 시작 시 백그라운드에서 저장 핸들 사전 워밍업 (죽은 핸들이면 1.2초 내 선제 청소)
   if (isSupported()) {
-    loadSavedBaseDirHandle().catch(function () {});
+    loadSavedBaseDirHandle().then(function (h) {
+      if (h) {
+        queryPermissionSafe(h, true).then(function (perm) {
+          if (perm === 'granted') {
+            probeDirectoryAlive(h).then(function (ok) {
+              if (ok) _basePermissionGranted = true;
+            });
+          }
+        });
+      }
+    }).catch(function () {});
   }
 
 })(window);

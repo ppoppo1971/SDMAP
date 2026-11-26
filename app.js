@@ -1008,10 +1008,11 @@ function bindUI() {
   }
 
   // [0923_01] 내보내기 모달 이벤트 리스너 제거됨 - 내부저장소 직접 저장 방식으로 전환
-  // 저장 폴더 메뉴 초기화 (폴더명 표시)
+  // 저장 폴더 메뉴 초기화 (폴더명 표시) 및 전용 모달 바인딩
   updateStorageFolderMenuLabel();
   updateCameraModeMenuLabel();
   bindFastCameraEvents();
+  bindStorageSetupModal();
 
   document.getElementById('zoom-fit').addEventListener('click', fitDxfToView);
   document.getElementById('zoom-in').addEventListener('click', function () {
@@ -1185,73 +1186,202 @@ function showLoading(show) {
 
 // [0923_01] 내보내기 관련 함수 제거됨 - 내부저장소 직접 저장 방식으로 전환
 
-// 저장 폴더 설정 관련 함수
-function handleStorageFolderSetting() {
-  if (!window.localFs || !window.localFs.isSupported()) {
-    alert('현재 브라우저에서는 실제 폴더 저장 기능(File System Access API)을 지원하지 않습니다.\n안드로이드 Chrome 최신 버전을 권장합니다.');
-    return;
+// [V02] 폴더 선택으로 도면을 열었을 때 사용자가 선택한 원본 폴더명 추적
+var lastLoadedInputFolderName = '';
+var storageSetupModalBound = false;
+
+function closeStorageSetupModal() {
+  var modal = document.getElementById('storage-setup-modal');
+  if (modal) modal.classList.remove('active');
+}
+
+function bindStorageSetupModal() {
+  if (storageSetupModalBound) return;
+  var modal = document.getElementById('storage-setup-modal');
+  if (!modal) return;
+  storageSetupModalBound = true;
+
+  var closeBtn = document.getElementById('storage-setup-close');
+  var laterBtn = document.getElementById('storage-setup-later-btn');
+  var grantBtn = document.getElementById('storage-setup-grant-btn');
+  var pickBtn = document.getElementById('storage-setup-pick-btn');
+
+  if (closeBtn) closeBtn.addEventListener('click', closeStorageSetupModal);
+  if (laterBtn) laterBtn.addEventListener('click', closeStorageSetupModal);
+  modal.addEventListener('click', function (e) {
+    if (e.target === modal) closeStorageSetupModal();
+  });
+
+  if (grantBtn) {
+    grantBtn.addEventListener('click', function () {
+      if (!window.localFs || typeof window.localFs.requestExistingBasePermission !== 'function') return;
+      var drawingNameClean = (dxfFileName || '도면').replace(/\.[^/.]+$/, '').trim();
+      // ★ 안드로이드 크롬 터치 제스처 보존을 위해 첫 줄에서 즉시 호출!
+      window.localFs.requestExistingBasePermission(dxfFileFullName).then(function (ok) {
+        if (ok) {
+          if (lastLoadedInputFolderName) lastLoadedInputFolderName = '';
+          closeStorageSetupModal();
+          updateFileNameDisplay();
+          updateStorageFolderMenuLabel();
+          if (dxfFileFullName && (!photos || photos.length === 0)) {
+            loadMetadataAndDisplay(dxfFileFullName);
+          } else if (dxfFileFullName) {
+            saveMetadataToLocalFs();
+          }
+          showToast('📁 [' + (window.localFs.getBaseDirName() || '작업폴더') + ' > ' + drawingNameClean + '] 폴더가 연결되었습니다.');
+        } else {
+          updateFileNameDisplay();
+          openStorageSetupModal({ requiredForAction: true });
+          showToast('기존 폴더 권한 승인 실패: [작업 저장 폴더 선택하기]로 폴더를 다시 선택해 주세요.');
+        }
+      });
+    });
   }
+
+  if (pickBtn) {
+    pickBtn.addEventListener('click', function () {
+      if (!window.localFs || typeof window.localFs.pickBaseDirectory !== 'function') return;
+      var drawingNameClean = (dxfFileName || '도면').replace(/\.[^/.]+$/, '').trim();
+      // ★ 안드로이드 크롬 터치 제스처 보존을 위해 첫 줄에서 즉시 호출!
+      window.localFs.pickBaseDirectory(dxfFileFullName).then(function (handle) {
+        if (handle) {
+          lastLoadedInputFolderName = '';
+          closeStorageSetupModal();
+          updateFileNameDisplay();
+          updateStorageFolderMenuLabel();
+          if (dxfFileFullName && (!photos || photos.length === 0)) {
+            loadMetadataAndDisplay(dxfFileFullName);
+          } else if (dxfFileFullName) {
+            saveMetadataToLocalFs();
+          }
+          showToast('📁 저장 폴더 설정 완료: ' + handle.name + ' > ' + drawingNameClean);
+        }
+      });
+    });
+  }
+}
+
+function openStorageSetupModal(opts) {
+  opts = opts || {};
+  bindStorageSetupModal();
+  var modal = document.getElementById('storage-setup-modal');
+  var titleEl = document.getElementById('storage-setup-title');
+  var descEl = document.getElementById('storage-setup-desc');
+  var grantBtn = document.getElementById('storage-setup-grant-btn');
+  var pickBtn = document.getElementById('storage-setup-pick-btn');
+  var laterBtn = document.getElementById('storage-setup-later-btn');
+  if (!modal) return;
 
   var drawingNameClean = (dxfFileName || '도면').replace(/\.[^/.]+$/, '').trim();
+  var baseName = (window.localFs && window.localFs.getBaseDirName()) ? window.localFs.getBaseDirName() : '';
+  var isReadyNow = !!(window.localFs && dxfFileFullName && window.localFs.isReadySync && window.localFs.isReadySync(dxfFileFullName));
+  var hasPending = !!(window.localFs && window.localFs.hasPendingHandleSync && window.localFs.hasPendingHandleSync());
 
-  if (typeof window.localFs.checkFolderStatus === 'function' && dxfFileFullName) {
-    window.localFs.checkFolderStatus(dxfFileFullName).then(function (status) {
-      if (status === 'sub_not_created') {
-        window.localFs.getDrawingFolder(dxfFileFullName, true).then(function (folder) {
-          updateFileNameDisplay();
-          if (folder) {
-            showToast('📁 [' + drawingNameClean + '] 도면 폴더가 생성/연결되었습니다.');
-          }
-        });
-        return;
-      }
-
-      if (status !== 'granted') {
-        // 권한이 만료되었거나 폴더가 없는 경우 즉시 원터치 권한 승인/설정 모달 호출
-        window.localFs.ensureStorageReady(dxfFileFullName).then(function (ready) {
-          updateFileNameDisplay();
-          if (ready) {
-            showToast('📁 [' + drawingNameClean + '] 도면 저장 폴더가 연결되었습니다.');
-          }
-        });
+  if (isReadyNow && opts.folderMismatch && opts.selectedInputFolder) {
+    if (titleEl) titleEl.textContent = '📁 저장 폴더 일치 확인';
+    if (descEl) {
+      descEl.innerHTML =
+        '방금 <strong>[' + escapeHtml(opts.selectedInputFolder) + ']</strong> 폴더에서 <strong>' + escapeHtml(drawingNameClean) + '</strong> 도면을 열었습니다.<br><br>' +
+        '현재 설정된 저장 상위 폴더는 <strong>📁 ' + escapeHtml(baseName) + '</strong>입니다.<br>' +
+        '새 현장 폴더로 변경하시겠습니까?';
+    }
+    if (grantBtn) grantBtn.style.display = 'none';
+    if (pickBtn) pickBtn.textContent = '📁 새 작업 저장 폴더 선택하기';
+    if (laterBtn) laterBtn.textContent = '현재 [' + baseName + '] 폴더 그대로 사용';
+  } else if (isReadyNow && opts.allowChangeWhenReady) {
+    if (titleEl) titleEl.textContent = '📁 현재 작업 저장 폴더 안내';
+    if (descEl) {
+      descEl.innerHTML =
+        '• 현재 도면: <strong>' + escapeHtml(drawingNameClean) + '</strong><br>' +
+        '• 연결된 저장 경로: <strong style="color:#1b5e20;">🟢 📁 ' + escapeHtml(baseName || '설정됨') + ' &gt; ' + escapeHtml(drawingNameClean) + '</strong><br><br>' +
+        '사진과 제원 데이터가 위 폴더에 실시간 저장되고 있습니다. 다른 상위 폴더로 변경할 때만 아래 버튼을 누르세요.';
+    }
+    if (grantBtn) grantBtn.style.display = 'none';
+    if (pickBtn) pickBtn.textContent = '📁 다른 상위 작업 폴더로 변경하기';
+    if (laterBtn) laterBtn.textContent = '현재 폴더 계속 사용 (닫기)';
+  } else {
+    if (titleEl) {
+      titleEl.textContent = opts.requiredForAction ? '⚠️ 저장 폴더 설정 필요' : '📁 작업 저장 폴더 설정';
+    }
+    if (descEl) {
+      var prefixMsg = opts.requiredForAction
+        ? '<strong style="color:#c62828;">사진 촬영 및 제원 저장을 진행하려면 먼저 저장 폴더가 연결되어야 합니다.</strong><br><br>'
+        : '';
+      if (hasPending && baseName) {
+        descEl.innerHTML = prefixMsg +
+          '현재 도면: <strong>' + escapeHtml(drawingNameClean) + '</strong><br>' +
+          '이전에 사용하던 <strong>📁 ' + escapeHtml(baseName) + '</strong> 폴더의 쓰기 권한 재허용이 필요합니다.<br>' +
+          '아래 주황색 버튼을 눌러 바로 허용하거나, 새 작업 폴더를 선택해 주세요.';
       } else {
-        // 이미 정상인 경우: 현재 저장 위치 안내 및 변경 여부 확인
-        var rootDir = window.localFs.getBaseDirName();
-        var msg = '📁 현재 작업 저장 폴더 안내\n\n' +
-          '• 상위 기준 폴더: ' + (rootDir || '설정됨') + '\n' +
-          '• 현재 도면 폴더: [' + drawingNameClean + ']\n\n' +
-          '사진과 데이터는 [' + drawingNameClean + '] 전용 폴더 안에 안전하게 자동 저장됩니다.\n\n' +
-          '다른 상위 작업 폴더로 변경하시겠습니까?\n' +
-          '(⚠️ 다운로드 폴더 제외, 문서 또는 내장메모리 권장)';
-        if (confirm(msg)) {
-          window.localFs.pickBaseDirectory().then(function (handle) {
-            if (handle) {
-              if (dxfFileFullName && typeof window.localFs.getDrawingFolder === 'function') {
-                window.localFs.getDrawingFolder(dxfFileFullName, true).catch(function () {});
-              }
-              updateFileNameDisplay();
-              showToast('📁 저장 폴더가 변경되었습니다: ' + handle.name);
-            }
-          });
+        descEl.innerHTML = prefixMsg +
+          '현재 도면: <strong>' + escapeHtml(drawingNameClean) + '</strong><br>' +
+          '사진과 제원 데이터를 저장할 상위 작업 폴더를 선택해 주세요.';
+      }
+    }
+    if (grantBtn) {
+      if (hasPending && baseName) {
+        grantBtn.style.display = 'block';
+        grantBtn.textContent = '🔓 기존 [' + baseName + '] 폴더 권한 허용하기';
+      } else {
+        grantBtn.style.display = 'none';
+      }
+    }
+    if (pickBtn) pickBtn.textContent = '📁 작업 저장 폴더 선택하기';
+    if (laterBtn) laterBtn.textContent = '닫기 (도면만 먼저 보기)';
+  }
+
+  modal.classList.add('active');
+  pushModalHistoryState();
+
+  // 아직 핸들 로드가 진행 중일 수 있으므로 1.2초 내 상태 재동기화하여 권한 버튼 동적 노출
+  if (!isReadyNow && window.localFs && typeof window.localFs.checkFolderStatus === 'function' && dxfFileFullName) {
+    window.localFs.checkFolderStatus(dxfFileFullName).then(function (st) {
+      if (!modal.classList.contains('active')) return;
+      if (st === 'granted' || st === 'sub_not_created') {
+        window.localFs.prepareDrawingStorage(dxfFileFullName).then(function (prepSt) {
+          updateFileNameDisplay();
+          if (prepSt === 'granted' && !opts.allowChangeWhenReady && !opts.folderMismatch) {
+            closeStorageSetupModal();
+          }
+        });
+      } else if (st === 'prompt' && grantBtn) {
+        var bName = window.localFs.getBaseDirName();
+        if (bName) {
+          grantBtn.style.display = 'block';
+          grantBtn.textContent = '🔓 기존 [' + bName + '] 폴더 권한 허용하기';
         }
+      } else if (st === 'no_folder' && grantBtn) {
+        grantBtn.style.display = 'none';
       }
     });
+  }
+}
+
+// 촬영·제원입력 전 0.0ms 동기 저장폴더 필수 검증 게이트
+function requireStorageReadySync() {
+  if (!window.localFs || !window.localFs.isSupported()) {
+    return true; // 파일시스템 API 미지원 브라우저(iOS Safari 등)는 내부DB+ZIP 모드로 작동
+  }
+  if (!dxfFileFullName) {
+    alert('작업 대상 도면이 열려 있지 않습니다.');
+    return false;
+  }
+  if (window.localFs.isReadySync && window.localFs.isReadySync(dxfFileFullName)) {
+    return true;
+  }
+  isCameraCapturing = false;
+  isAddingSubPhoto = false;
+  openStorageSetupModal({ requiredForAction: true });
+  return false;
+}
+
+// 저장 폴더 설정 관련 함수 (상단 표시줄 터치 시 멈춤 없이 즉시 모달 오픈)
+function handleStorageFolderSetting() {
+  if (!window.localFs || !window.localFs.isSupported()) {
+    alert('현재 브라우저에서는 실제 폴더 저장 기능(File System Access API)을 지원하지 않습니다.\n조사 완료 후 우측 메뉴의 [ZIP 백업 내보내기]를 이용해 주세요.');
     return;
   }
-
-  var rootDir = window.localFs.getBaseDirName();
-  var msg = rootDir
-    ? '현재 기준 폴더: 📁 ' + rootDir + '\n\n저장 폴더를 변경하시겠습니까?\n(도면별 [' + drawingNameClean + '] 폴더가 자동 생성됩니다)'
-    : '사진과 데이터를 저장할 폴더를 선택해주세요.\n도면별로 [' + drawingNameClean + '] 전용 폴더가 자동 생성됩니다.';
-
-  if (confirm(msg)) {
-    window.localFs.pickBaseDirectory().then(function (handle) {
-      if (handle) {
-        updateFileNameDisplay();
-        showToast('📁 저장 폴더가 설정되었습니다: ' + handle.name);
-      }
-    });
-  }
+  openStorageSetupModal({ allowChangeWhenReady: true });
 }
 
 // 저장 폴더 메뉴 라벨 업데이트
@@ -1754,15 +1884,24 @@ function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile) {
     applyDxfToMap();
     updateFileNameDisplay();
     drawDxfImageMarkers();
-    loadMetadataAndDisplay(dxfFileFullName).then(function () {
+
+    var prepPromise = (window.localFs && typeof window.localFs.prepareDrawingStorage === 'function')
+      ? window.localFs.prepareDrawingStorage(dxfFileFullName)
+      : Promise.resolve('unsupported');
+
+    Promise.all([
+      loadMetadataAndDisplay(dxfFileFullName),
+      prepPromise
+    ]).then(function () {
       fitDxfToView();
     }).catch(function (metaErr) {
       console.warn('메타데이터 로드 예외:', metaErr);
     }).finally(function () {
-      setTimeout(function () { 
-        showLoading(false); 
+      updateFileNameDisplay();
+      setTimeout(function () {
+        showLoading(false);
         checkPromptStorageFolder();
-      }, 100);
+      }, 80);
     });
   } catch (err) {
     console.error('applyDxfLoadResult 오류:', err);
@@ -1770,42 +1909,31 @@ function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile) {
   }
 }
 
-// 도면 로드 후 저장 폴더 미설정 시 자동 설정 유도 안내창 및 도면 폴더 자동 생성
+// 도면 로드 후 저장 폴더 준비 상태 점검 및 전용 설정 모달 호출
 function checkPromptStorageFolder() {
-  if (!window.localFs || !window.localFs.isSupported()) return;
+  if (!window.localFs || !window.localFs.isSupported() || !dxfFileFullName) return;
 
   var drawingNameClean = (dxfFileName || '도면').replace(/\.[^/.]+$/, '').trim();
+  var baseName = window.localFs.getBaseDirName() || '';
 
-  // 1. 이미 기준 폴더가 설정된 경우: 현재 도면명으로 서브폴더 자동 생성 및 즉각 헤더 갱신
-  if (window.localFs.hasBaseDir() && dxfFileFullName) {
-    window.localFs.getDrawingFolder(dxfFileFullName, true).then(function () {
-      updateFileNameDisplay();
-    }).catch(function () {
-      updateFileNameDisplay();
-    });
+  if (window.localFs.isReadySync && window.localFs.isReadySync(dxfFileFullName)) {
+    updateFileNameDisplay();
+    // [폴더 선택]으로 연 폴더명이 현재 연결된 상위 폴더명·도면명과 모두 다르면 불일치 안내 모달 표시
+    if (
+      lastLoadedInputFolderName &&
+      baseName &&
+      lastLoadedInputFolderName !== baseName &&
+      lastLoadedInputFolderName !== drawingNameClean
+    ) {
+      var selFolder = lastLoadedInputFolderName;
+      lastLoadedInputFolderName = '';
+      openStorageSetupModal({ folderMismatch: true, selectedInputFolder: selFolder });
+    }
     return;
   }
 
-  // 2. 기준 폴더가 아직 설정되지 않은 경우 (최초 1회 설정 안내)
-  if (!window.localFs.hasBaseDir()) {
-    setTimeout(function () {
-      var msg = '📁 사진과 데이터를 저장할 상위 작업 폴더(예: 평택)를 선택해 주세요.\n\n' +
-        '선택한 작업 폴더 바로 아래에 [' + drawingNameClean + '] 도면 전용 폴더가 100% 자동 생성되어 저장됩니다.\n\n' +
-        '⚠️ 중요: 안드로이드 보안 정책상 [다운로드(Download)] 폴더는 시스템에서 접근이 차단됩니다.\n' +
-        '반드시 [문서(Documents)] 폴더 안이나 [내장 메모리] 아래의 폴더를 선택해 주세요.';
-      if (confirm(msg)) {
-        window.localFs.pickBaseDirectory().then(function (handle) {
-          if (handle) {
-            if (dxfFileFullName && typeof window.localFs.getDrawingFolder === 'function') {
-              window.localFs.getDrawingFolder(dxfFileFullName, true).catch(function () {});
-            }
-            updateFileNameDisplay();
-            showToast('📁 저장 폴더가 설정되었습니다: ' + handle.name);
-          }
-        });
-      }
-    }, 400);
-  }
+  // 아직 저장 폴더가 없거나 권한 승인이 안 된 상태 -> 즉시 전용 설정 모달 표시
+  openStorageSetupModal({ onDrawingOpen: true });
 }
 
 function parseDxfWithWorker(text) {
@@ -1865,6 +1993,11 @@ function loadDxfFromFolder(files) {
     alert('선택한 폴더에 DXF 파일이 없습니다.');
     return;
   }
+  // 선택한 폴더명 추출 (예: "평택/01.dxf" -> "평택")
+  var relPath = String(dxfFile.webkitRelativePath || '').replace(/\\/g, '/');
+  var relParts = relPath.split('/').filter(Boolean);
+  lastLoadedInputFolderName = relParts.length >= 2 ? relParts[relParts.length - 2] : '';
+
   var fileMapByBasename = {};
   arr.forEach(function (f) {
     var name = (f.name || '').toLowerCase();
@@ -1916,6 +2049,7 @@ function readAndParseSingleDxf(file) {
 
 function loadDxfFile(file) {
   if (!file || !file.name) return;
+  lastLoadedInputFolderName = '';
   showLoading(true);
 
   // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈
@@ -2688,9 +2822,19 @@ function updateFileNameDisplay() {
   var drawingNameClean = (dxfFileName || '도면').replace(/\.[^/.]+$/, '').trim();
   var lineMainHtml = '<div class="fn-line-main"><span>' + escapeHtml(drawingNameClean) + '</span><span id="top-camera-mode-badge" class="' + badgeClass + '" title="' + escapeHtml(badgeTitle) + '">' + escapeHtml(badgeText) + '</span></div>';
 
+  updateStorageFolderMenuLabel();
+
   if (!window.localFs || !window.localFs.isSupported()) {
     el.innerHTML = lineMainHtml +
       '<div class="fn-line-folder" style="background:#f5f5f5; color:#616161; border:1px solid #d0d0d0;">📁 내부DB 모드</div>';
+    return;
+  }
+
+  // 1) 이미 현재 도면에 대해 실시간 권한+하위폴더 검증이 끝난 경우 -> 0.0초 즉시 정상 표시!
+  if (dxfFileFullName && window.localFs.isReadySync && window.localFs.isReadySync(dxfFileFullName)) {
+    var readyBaseName = window.localFs.getBaseDirName() || '작업폴더';
+    el.innerHTML = lineMainHtml +
+      '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(readyBaseName) + ' &gt; ' + escapeHtml(drawingNameClean) + ' (정상)</div>';
     return;
   }
 
@@ -2702,31 +2846,36 @@ function updateFileNameDisplay() {
 
   var baseName = window.localFs.getBaseDirName() || '작업폴더';
 
-  if (typeof window.localFs.checkFolderStatus === 'function' && dxfFileFullName) {
-    window.localFs.checkFolderStatus(dxfFileFullName).then(function (status) {
+  // ★ 핵심 수정: 비동기 점검을 기다리기 전에 먼저 새 도면명을 0.0초 즉시 화면에 반영! (이전 도면명 잔류 원천 차단)
+  el.innerHTML = lineMainHtml +
+    '<div class="fn-line-folder" style="background:#fff3e0; color:#e65100; border:1px solid #ffcc80; cursor:pointer;">🟠 📁 ' + escapeHtml(baseName) + ' (확인/권한 필요 - 터치)</div>';
+
+  if (typeof window.localFs.prepareDrawingStorage === 'function' && dxfFileFullName) {
+    var targetDxf = dxfFileFullName;
+    Promise.race([
+      window.localFs.prepareDrawingStorage(targetDxf),
+      new Promise(function (resolve) { setTimeout(function () { resolve('timeout'); }, 1500); })
+    ]).then(function (status) {
+      if (dxfFileFullName !== targetDxf) return;
+      var latestBase = window.localFs.getBaseDirName() || '';
+      updateStorageFolderMenuLabel();
+
       if (status === 'granted') {
         el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + ' (정상)</div>';
-      } else if (status === 'sub_not_created') {
+          '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(latestBase || '작업폴더') + ' &gt; ' + escapeHtml(drawingNameClean) + ' (정상)</div>';
+      } else if (status === 'prompt' && latestBase) {
         el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#e3f2fd; color:#0d47a1; border:1px solid #90caf9; cursor:pointer;" title="터치 시 도면 폴더 즉시 생성">🟡 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + ' (폴더 자동생성 대기)</div>';
-      } else if (status === 'prompt') {
-        el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#fff3e0; color:#e65100; border:1px solid #ffcc80; cursor:pointer;" title="터치하여 쓰기 권한 허용">🟠 📁 ' + escapeHtml(baseName) + ' (권한 필요 - 터치)</div>';
+          '<div class="fn-line-folder" style="background:#fff3e0; color:#e65100; border:1px solid #ffcc80; cursor:pointer;" title="터치하여 쓰기 권한 허용">🟠 📁 ' + escapeHtml(latestBase) + ' (권한 허용 필요 - 터치)</div>';
       } else {
         el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#ffebee; color:#c62828; border:1px solid #ef9a9a; cursor:pointer;" title="터치하여 저장 폴더 재연결">🔴 📁 폴더 미연결/삭제됨 (터치하여 설정)</div>';
+          '<div class="fn-line-folder" style="background:#ffebee; color:#c62828; border:1px solid #ef9a9a; cursor:pointer;" title="터치하여 저장 폴더 연결">🔴 📁 폴더 미연결 (터치하여 설정)</div>';
       }
     }).catch(function () {
+      if (dxfFileFullName !== targetDxf) return;
       el.innerHTML = lineMainHtml +
-        '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + '</div>';
+        '<div class="fn-line-folder" style="background:#ffebee; color:#c62828; border:1px solid #ef9a9a; cursor:pointer;">🔴 📁 폴더 미연결 (터치하여 설정)</div>';
     });
-  } else {
-    el.innerHTML = lineMainHtml +
-      '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + '</div>';
   }
-
-  updateStorageFolderMenuLabel();
 }
 
 function setMapType(type) {
@@ -3733,29 +3882,39 @@ function toggleCameraMode() {
   }
 }
 
-/** 통합 사진 캡처 라우터 (저장소 상태 검증 후 설정된 모드에 따라 카메라 실행) */
+/** 통합 사진 캡처 라우터 (0.0ms 동기 폴더 준비 확인 -> 미설정 시 차단 및 설정 모달, 완료 시 대기 없이 0초 카메라 실행!) */
 function triggerCameraCapture() {
-  isCameraCapturing = true;
-  if (window.localFs && typeof window.localFs.ensureStorageReady === 'function') {
-    window.localFs.ensureStorageReady(dxfFileFullName).then(function (ready) {
-      if (!ready) {
-        isCameraCapturing = false;
-        isAddingSubPhoto = false;
-        return;
-      }
-      launchCameraByMode();
-    });
+  if (!requireStorageReadySync()) {
     return;
   }
+  isCameraCapturing = true;
   launchCameraByMode();
+}
+
+function launchNativeCameraInputFallback() {
+  var input = getEl('camera-input');
+  if (!input) {
+    isCameraCapturing = false;
+    return;
+  }
+  // 기본 카메라 앱에서 취소(뒤로가기) 복귀 시 cancel 미발생 브라우저 보호용 포커스 복구 리스너
+  var onWindowFocus = function () {
+    window.removeEventListener('focus', onWindowFocus, true);
+    setTimeout(function () {
+      if (isCameraCapturing && (!input.files || input.files.length === 0)) {
+        isCameraCapturing = false;
+      }
+    }, 1000);
+  };
+  window.addEventListener('focus', onWindowFocus, true);
+  input.click();
 }
 
 function launchCameraByMode() {
   if (cameraModeSetting === 'fast' && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
     openFastCameraModal(handleCapturedPhoto);
   } else {
-    var input = getEl('camera-input');
-    if (input) input.click();
+    launchNativeCameraInputFallback();
   }
 }
 
@@ -3829,8 +3988,7 @@ function openFastCameraModal(callback) {
     closeFastCameraModal(false);
     isCameraCapturing = true;
     showToast('인앱 카메라 실행 실패: 기본 카메라로 전환합니다.');
-    var input = getEl('camera-input');
-    if (input) input.click();
+    launchNativeCameraInputFallback();
   });
 }
 
@@ -4336,6 +4494,7 @@ function bindContextMenu() {
   });
   document.getElementById('text-btn').addEventListener('click', function () {
     contextMenuEl.classList.remove('active');
+    if (!requireStorageReadySync()) return;
     pendingAddPosition && showTextModal(null);
   });
   var camInput = getEl('camera-input');
@@ -5772,23 +5931,29 @@ function bindPhotoModal() {
       };
       photos.push(newPhoto);
 
-      // 4) 로컬 파일시스템에 순차적 쓰기
+      // 4) 로컬 파일시스템에 순차적 쓰기 (실제 파일 기록 성공 여부를 검증하여 _savedToFs 설정)
+      var fsAllSuccess = false;
       var fsPromise = Promise.resolve();
       if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
+        fsAllSuccess = true;
         var saveChain = Promise.resolve();
         subPhotoObjects.forEach(function (sp) {
           if (sp.blob && sp.fileName) {
             saveChain = saveChain.then(function () {
-              return window.localFs.savePhotoFile(dxfFileFullName, sp.fileName, sp.blob);
+              return window.localFs.savePhotoFile(dxfFileFullName, sp.fileName, sp.blob).then(function (ok) {
+                if (!ok) fsAllSuccess = false;
+              });
             });
           }
         });
         fsPromise = saveChain.catch(function (fsErr) {
+          fsAllSuccess = false;
           console.warn('[localFs] 신규 사진 파일시스템 저장 실패:', fsErr);
         });
       }
 
       fsPromise.finally(function () {
+        newPhoto._savedToFs = fsAllSuccess;
         Promise.all([
           window.localStore.savePhoto(dxfFileFullName, newPhoto),
           window.localStore.saveProject(dxfFileFullName, { texts: texts, lastModified: new Date().toISOString() })
@@ -5800,7 +5965,12 @@ function bindPhotoModal() {
           isNewPhotoPending = false;
           pendingFacilitySurvey = null;
           hidePhotoModal();
-          showToast('시설물 및 사진 저장이 완료되었습니다.');
+          if (!fsAllSuccess && window.localFs && window.localFs.isSupported()) {
+            showToast('⚠️ 폴더 기록 실패로 내부저장소에 안전 백업되었습니다. 상단 폴더를 확인해주세요.');
+            updateFileNameDisplay();
+          } else {
+            showToast('시설물 및 사진 저장이 완료되었습니다.');
+          }
         }).catch(function (err) {
           console.error('신규 사진 저장 실패:', err);
           alert('데이터 저장소에 기록하는 도중 오류가 발생했습니다.');
@@ -5875,13 +6045,19 @@ function bindPhotoModal() {
       });
 
       if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
+        var subAllOk = true;
         var subChain = Promise.resolve();
         newSavedItems.forEach(function (item) {
           subChain = subChain.then(function () {
-            return window.localFs.savePhotoFile(dxfFileFullName, item.fileName, item.blob);
+            return window.localFs.savePhotoFile(dxfFileFullName, item.fileName, item.blob).then(function (ok) {
+              if (!ok) subAllOk = false;
+            });
           });
         });
-        fsSubPromise = subChain.catch(function (fsErr) {
+        fsSubPromise = subChain.then(function () {
+          p._savedToFs = subAllOk;
+        }).catch(function (fsErr) {
+          p._savedToFs = false;
           console.warn('[localFs] 추가 서브사진 저장 실패:', fsErr);
         });
       }
@@ -7852,6 +8028,7 @@ function findNearbyFacilities(latLng, maxDistM) {
 }
 
 function showStreetlightBottomSheet(list, dxfCoords, latLng) {
+  isCameraCapturing = false;
   var sheet = getEl('bottom-sheet-flow');
   var content = getEl('bottom-sheet-content');
   var title = getEl('bottom-sheet-title');
@@ -7893,6 +8070,10 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
   generalTextDiv.style.textAlign = 'center';
   generalTextDiv.innerHTML = '📝 텍스트 삽입';
   generalTextDiv.addEventListener('click', function () {
+    if (!requireStorageReadySync()) {
+      hideStreetlightBottomSheet();
+      return;
+    }
     pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y };
     hideStreetlightBottomSheet();
     showTextModal(null);
@@ -8015,7 +8196,10 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
   }
 
   if (closeBtn && !closeBtn._bound) {
-    closeBtn.addEventListener('click', hideStreetlightBottomSheet);
+    closeBtn.addEventListener('click', function () {
+      isCameraCapturing = false;
+      hideStreetlightBottomSheet();
+    });
     closeBtn._bound = true;
   }
 
@@ -8047,28 +8231,37 @@ function hideStreetlightBottomSheet() {
 }
 
 function triggerStreetlightCamera(item, dxfCoords, latLng) {
+  // 바텀시트 활성 클래스를 먼저 닫고 0.0ms 저장폴더 필수 검증 수행
+  var sheet = getEl('bottom-sheet-flow');
+  if (sheet) sheet.classList.remove('active');
+
+  if (!requireStorageReadySync()) {
+    return;
+  }
+
   pendingStreetlightItem = item;
   pendingStreetlightDxfCoords = dxfCoords;
   pendingStreetlightLatLng = latLng;
   pendingFacilityType = item.type || detectFacilityType(item.name, item.layer) || item.name;
   isAddingSubPhoto = false;
 
-  // 바텀시트 활성 클래스를 제거하여 카메라 조작 중 외부 터치 이벤트에 의한 오작동 차단
-  var sheet = getEl('bottom-sheet-flow');
-  if (sheet) sheet.classList.remove('active');
-
   triggerCameraCapture();
 }
 
 function triggerStreetlightTextOnly(item, dxfCoords, latLng) {
+  var sheet = getEl('bottom-sheet-flow');
+  if (sheet) sheet.classList.remove('active');
+
+  if (!requireStorageReadySync()) {
+    return;
+  }
+
   pendingStreetlightItem = item;
   pendingStreetlightDxfCoords = dxfCoords;
   pendingStreetlightLatLng = latLng;
   pendingFacilityType = item.type || detectFacilityType(item.name, item.layer) || item.name;
 
   // 기존 바텀시트 닫고 제원 입력 폼으로 전환 (pending 데이터 보존)
-  var sheet = getEl('bottom-sheet-flow');
-  if (sheet) sheet.classList.remove('active');
   showStreetlightInputForm(null, item, dxfCoords, latLng);
 }
 
@@ -8213,9 +8406,15 @@ function tryAutoLoadLastProject() {
       updateFileNameDisplay();
       drawDxfImageMarkers();
       
-      // 사진 및 텍스트 데이터 로딩 (메타데이터 및 IndexedDB 완전 통합 로딩)
+      // 사진 및 텍스트 데이터 로딩 + 저장폴더 준비 (1.2초 안전 제한)
       texts = project.texts || [];
-      return loadMetadataAndDisplay(lastDxfFile).then(function () {
+      var autoPrepPromise = (window.localFs && typeof window.localFs.prepareDrawingStorage === 'function')
+        ? window.localFs.prepareDrawingStorage(lastDxfFile)
+        : Promise.resolve('unsupported');
+      return Promise.all([
+        loadMetadataAndDisplay(lastDxfFile),
+        autoPrepPromise
+      ]).then(function () {
         fitDxfToView();
       });
     } else {
@@ -8229,10 +8428,11 @@ function tryAutoLoadLastProject() {
     showFileList();
   }).finally(function () {
     clearTimeout(safetyTimer);
+    updateFileNameDisplay();
     setTimeout(function () { 
       showLoading(false); 
       if (dxfData) checkPromptStorageFolder();
-    }, 100);
+    }, 80);
   });
 }
 

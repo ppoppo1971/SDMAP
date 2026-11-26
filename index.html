@@ -996,6 +996,36 @@
     </div>
   </div>
 
+  <!-- 작업 저장 폴더 필수 설정/권한 승인 모달 (안드로이드 터치 제스처 100% 보장) -->
+  <div class="modal" id="storage-setup-modal">
+    <div class="modal-content" style="max-width:360px;">
+      <div class="modal-header">
+        <h3 id="storage-setup-title">📁 작업 저장 폴더 설정</h3>
+        <span class="close-btn" id="storage-setup-close">&times;</span>
+      </div>
+      <div class="info-box" id="storage-setup-desc" style="margin-bottom:14px; font-size:13px; line-height:1.5;">
+        사진과 제원 데이터가 저장될 폴더를 먼저 연결해 주세요.
+      </div>
+      <div style="background:#fff8e1; border:1px solid #ffe082; border-radius:8px; padding:10px 12px; margin-bottom:16px; font-size:12px; line-height:1.45; color:#5d4037;">
+        <strong>⚠️ 폴더 선택 안내</strong><br>
+        • 안드로이드 보안상 <strong>[다운로드(Download)]</strong> 폴더는 선택할 수 없습니다.<br>
+        • <strong>[문서(Documents)]</strong> 또는 <strong>[내장 메모리]</strong> 아래에 작업 폴더(예: 평택)를 만들어 선택해 주세요.<br>
+        • 선택한 폴더 안에 <strong>[도면명]</strong> 전용 하위 폴더가 자동 생성됩니다.
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        <button type="button" class="btn" id="storage-setup-grant-btn" style="display:none; width:100%; background:#FF9500; font-weight:bold; padding:12px;">
+          🔓 기존 저장 폴더 권한 허용하기
+        </button>
+        <button type="button" class="btn" id="storage-setup-pick-btn" style="width:100%; background:#007AFF; font-weight:bold; padding:12px;">
+          📁 작업 저장 폴더 선택하기
+        </button>
+        <button type="button" class="btn btn-cancel" id="storage-setup-later-btn" style="width:100%; background:#e5e5ea; color:#333; padding:10px;">
+          닫기 (도면만 먼저 보기)
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 좌표계 선택 모달 -->
   <div class="modal" id="crs-modal">
     <div class="modal-content" style="max-width:320px;">
@@ -1509,14 +1539,14 @@
   </script>
   <!-- 좌표계 변환: 로컬 내장 proj4.js (산간·오프라인 100% 작동 보장) -->
   <script src="libs/proj4.js"></script>
-  <script src="local-storage.js?v=4.0"></script>
-  <script src="local-fs.js?v=5.3"></script>
+  <script src="local-storage.js?v=4.1"></script>
+  <script src="local-fs.js?v=5.4"></script>
   <!-- DXF 파서: 로컬 libs (오프라인용) -->
   <script src="libs/dxf-parser.min.js"></script>
   <script src="dxf-to-geojson.js?v=2.0"></script>
   <!-- 사진 마커 클러스터링 (로컬 오프라인 즉시 로드) -->
   <script src="libs/markerclusterer.min.js"></script>
-  <script src="app.js?v=6.4"></script>
+  <script src="app.js?v=6.5"></script>
   <script>
     (function() {
       var key = window.DMAP_CONFIG && window.DMAP_CONFIG.GMAPS_API_KEY;
