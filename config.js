@@ -1,33 +1,24 @@
 /**
- * new_dmap - 지도 엔진 기반 DXF 뷰어 설정
- * VMAP 참조, ADMAP 기능 유지
+ * new_dmap / NDMAP V02 - 지도 엔진 및 전국 평면직각좌표계(CRS) 통합 설정
  */
 (function (global) {
   'use strict';
 
-  // Google Maps API 키 (VMAP과 동일 사용 가능, 필요 시 별도 키로 교체)
+  // Google Maps API 키
   var GMAPS_API_KEY = 'AIzaSyDVwJrvIcbqAOX24g9JODhD7DGtTz7z2Pg';
 
-  // DXF → 지도 좌표 변환
-  // 1) 평면직각좌표(EPSG) 사용 시: DXF_CRS에 EPSG 코드 지정 (proj4로 WGS84 변환)
-  //    - EPSG:5186: 한국 2000 중부원점 (y_0=600000) 국토지리정보원 표준
-  //    - EPSG:5181: 중부원점 y_0=500000 (카카오맵 등)
-  //    - EPSG:5179: UTM-K 통합좌표계 (네이버지도 등)
-  //    도면/메타데이터의 x,y가 해당 평면직각좌표(E,N)이면 이 값 사용. y가 음수일 수 있음.
-  // 2) EPSG 미사용 시: DXF_CRS = null 로 두고, 도면 원점(0,0)을 MAP_ORIGIN 위경도에 둠.
+  // 기본 좌표계 (도면 로드 시 선택하거나 metadata.json의 crs 값으로 자동 전환됨)
   var DXF_CRS = 'EPSG:5186';
 
-  // DXF_CRS가 null일 때만 사용: 도면 원점 (0,0)을 이 위경도에 둠
+  // DXF_CRS가 null(로컬 임의좌표)일 때만 사용: 도면 원점 (0,0) 위경도
   var MAP_ORIGIN_LAT = 36.3;
   var MAP_ORIGIN_LNG = 127.8;
-
-  // DXF_CRS가 null일 때만 사용: DXF 1단위 = 몇 m (1 = 1m)
   var DXF_UNITS_PER_METER = 1;
 
   // 배경 지도 기본값: 'none' | 'roadmap' | 'satellite' | 'hybrid'
   var DEFAULT_MAP_TYPE = 'none';
 
-  // 배경 없음일 때 적용할 스타일 (모든 지도 요소 숨김)
+  // 배경 없음일 때 적용할 스타일
   var BLANK_MAP_STYLE = [
     { featureType: 'all', elementType: 'geometry', stylers: [{ visibility: 'off' }] },
     { featureType: 'all', elementType: 'labels', stylers: [{ visibility: 'off' }] },
@@ -41,7 +32,7 @@
     { featureType: 'landscape', elementType: 'geometry', stylers: [{ visibility: 'off' }] }
   ];
 
-  // VMAP 참고: 도로(구글) 선택 시 상호·POI·라벨 숨기고 도로만 간결하게
+  // 도로(구글) 선택 시 상호·POI·라벨 숨기고 도로만 간결하게 표시
   var ROAD_ONLY_STYLE = [
     { featureType: 'poi', elementType: 'geometry', stylers: [{ visibility: 'off' }] },
     { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
@@ -63,8 +54,12 @@
     BLANK_MAP_STYLE: BLANK_MAP_STYLE,
     ROAD_ONLY_STYLE: ROAD_ONLY_STYLE,
     CRS_OPTIONS: [
-      { code: 'EPSG:5186', label: '중부원점 (5186)', detail: 'lon_0=127°' },
-      { code: 'EPSG:5187', label: '동부원점 (5187)', detail: 'lon_0=129°' }
+      { code: 'EPSG:5186', label: '중부원점 (5186)', detail: '경기·충청·강원서부·전라·경남서부 (127°)' },
+      { code: 'EPSG:5187', label: '동부원점 (5187)', detail: '경북(울진 등)·경남동부·강원동부 (129°)' },
+      { code: 'EPSG:5185', label: '서부원점 (5185)', detail: '서해 도서·인천 서부 (125°)' },
+      { code: 'EPSG:5188', label: '동해원점 (5188)', detail: '울릉도·독도 (131°)' },
+      { code: 'EPSG:5181', label: '중부 구형 50만 (5181)', detail: 'y_0=500,000 구수치지도' },
+      { code: 'EPSG:5179', label: 'UTM-K 통합 (5179)', detail: '전국 단일 통합좌표계' }
     ]
   };
 })(typeof window !== 'undefined' ? window : this);

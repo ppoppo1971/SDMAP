@@ -209,12 +209,19 @@ function extractDxfImageRefs(text) {
   return refs;
 }
 
-// 3. OffscreenCanvas를 활용한 이미지 백그라운드 압축 (메인 스레드 멈춤 현상 제거)
+// 3. OffscreenCanvas를 활용한 이미지 백그라운드 압축 (메인 스레드 멈춤 현상 제거 및 불필요한 업스케일링 제거)
 function compressImageWorker(file, targetSize) {
   return createImageBitmap(file).then(function (bitmap) {
-    var maxDim = targetSize <= 500 * 1024 ? 800 : targetSize <= 1024 * 1024 ? 1200 : targetSize <= 2 * 1024 * 1024 ? 1600 : 2000;
+    var maxDim = targetSize <= 500 * 1024 ? 960 : targetSize <= 1024 * 1024 ? 1440 : targetSize <= 2 * 1024 * 1024 ? 1920 : 2400;
     var w = bitmap.width;
     var h = bitmap.height;
+
+    // 이미 목표 용량 및 해상도 이하인 JPEG 파일은 재인코딩/업스케일 없이 즉시 반환 (화질 열화·배터리 소모 차단)
+    if (file && file.type === 'image/jpeg' && file.size > 0 && file.size <= targetSize && w <= maxDim && h <= maxDim) {
+      if (bitmap && bitmap.close) bitmap.close();
+      return file;
+    }
+
     if (w > maxDim || h > maxDim) {
       if (w > h) {
         h = Math.floor((h / w) * maxDim);
@@ -224,19 +231,15 @@ function compressImageWorker(file, targetSize) {
         h = maxDim;
       }
     }
-    
+
     var canvas = new OffscreenCanvas(w, h);
     var ctx = canvas.getContext('2d');
     ctx.drawImage(bitmap, 0, 0, w, h);
 
-    var adjustedTarget = targetSize * 2.5;
+    var adjustedTarget = targetSize * 2.2;
     var pixelCount = w * h;
     var quality = Math.pow(adjustedTarget / (pixelCount * 0.25), 1 / 1.6);
-    quality = Math.max(0.4, Math.min(0.95, quality));
-    if (targetSize <= 500 * 1024) quality *= 1.2;
-    else if (targetSize <= 1024 * 1024) quality *= 1.15;
-    else quality *= 1.1;
-    quality = Math.max(0.4, Math.min(0.95, quality));
+    quality = Math.max(0.45, Math.min(0.92, quality));
 
     function toBlob(q) {
       return canvas.convertToBlob({ type: 'image/jpeg', quality: q });
@@ -253,38 +256,18 @@ function compressImageWorker(file, targetSize) {
 
     return toBlob(quality).then(function (firstBlob) {
       var compressedBlob = firstBlob;
-      var minQ = 0.3, maxQ = 0.95, q = quality;
+      var minQ = 0.35, maxQ = quality, q = quality;
       var tolerance = 0.12, maxIter = 3, iter = 0;
 
       function next() {
-        var diffRatio = Math.abs(compressedBlob.size - targetSize) / targetSize;
-        if (diffRatio <= tolerance || iter >= maxIter) {
-          if (compressedBlob.size < targetSize * 0.7 && canvas) {
-            var scaleFactor = Math.sqrt(targetSize / compressedBlob.size) * 1.05;
-            var nw = Math.floor(w * scaleFactor);
-            var nh = Math.floor(h * scaleFactor);
-            canvas = new OffscreenCanvas(nw, nh);
-            ctx = canvas.getContext('2d');
-            ctx.drawImage(bitmap, 0, 0, nw, nh);
-            var nq = Math.pow(adjustedTarget / (nw * nh * 0.25), 1 / 1.6);
-            nq = Math.max(0.4, Math.min(0.9, nq));
-            return toBlob(nq).then(function (upscaledBlob) {
-              cleanup();
-              return upscaledBlob;
-            });
-          }
+        // 이미 목표 용량 이하이거나 허용 오차 이내면 업스케일 없이 즉시 반환
+        if (compressedBlob.size <= targetSize * (1 + tolerance) || iter >= maxIter) {
           cleanup();
           return compressedBlob;
         }
         iter++;
-        if (compressedBlob.size > targetSize) {
-          maxQ = q;
-          q = (minQ + q) / 2;
-        } else {
-          minQ = q;
-          q = (q + maxQ) / 2;
-        }
-        q = Math.max(0.3, Math.min(0.95, q));
+        maxQ = q;
+        q = Math.max(0.35, (minQ + maxQ) / 2);
         return toBlob(q).then(function (newBlob) {
           compressedBlob = newBlob;
           return next();
@@ -299,14 +282,15 @@ function compressImageWorker(file, targetSize) {
   });
 }
 
-// 메인 스레드로부터 메시지 수신 리스너
+// 메인 스레드로부터 메시지 수신 리스너 (요청 ID 에코 지원으로 단일 워커 영구 재사용 가능)
 self.onmessage = function (e) {
-  var data = e.data;
-  
+  var data = e.data || {};
+  var reqId = data.reqId;
+
   if (data.type === 'parse_dxf') {
     var text = data.text;
     if (!text) {
-      self.postMessage({ error: 'DXF 데이터가 비어 있습니다.' });
+      self.postMessage({ reqId: reqId, error: 'DXF 데이터가 비어 있습니다.' });
       return;
     }
 
@@ -314,7 +298,7 @@ self.onmessage = function (e) {
       if (typeof DxfParser === 'undefined') {
         throw new Error('DXF 파서 라이브러리가 로드되지 않았습니다.');
       }
-      
+
       var parser = new DxfParser();
       var parsedData = parser.parseSync(text);
       if (!parsedData) throw new Error('DXF 파싱에 실패했습니다.');
@@ -322,24 +306,24 @@ self.onmessage = function (e) {
       extractConstantWidths(parsedData, text);
       var rawRefs = extractDxfImageRefs(text);
 
-      self.postMessage({ type: 'parse_dxf_success', dxfData: parsedData, rawImageRefs: rawRefs });
+      self.postMessage({ reqId: reqId, type: 'parse_dxf_success', dxfData: parsedData, rawImageRefs: rawRefs });
     } catch (err) {
-      self.postMessage({ error: err.message || String(err) });
+      self.postMessage({ reqId: reqId, error: err.message || String(err) });
     }
-  } 
+  }
   else if (data.type === 'compress_image') {
     var file = data.file;
     var targetSize = data.targetSize;
-    
+
     if (typeof OffscreenCanvas === 'undefined') {
-      self.postMessage({ error: 'OffscreenCanvas를 지원하지 않는 브라우저입니다.' });
+      self.postMessage({ reqId: reqId, error: 'OffscreenCanvas를 지원하지 않는 브라우저입니다.' });
       return;
     }
-    
+
     compressImageWorker(file, targetSize).then(function (compressedBlob) {
-      self.postMessage({ type: 'compress_image_success', blob: compressedBlob });
+      self.postMessage({ reqId: reqId, type: 'compress_image_success', blob: compressedBlob });
     }).catch(function (err) {
-      self.postMessage({ error: err.message || String(err) });
+      self.postMessage({ reqId: reqId, error: err.message || String(err) });
     });
   }
 };

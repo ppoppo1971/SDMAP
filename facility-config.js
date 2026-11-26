@@ -1,5 +1,5 @@
 /**
- * 도로대장 시설물 조사 옵션 설정 (엑셀 기반 자동 생성)
+ * 도로대장 시설물 조사 옵션 설정 (엑셀 자동 생성 — 원본: 도로대장_시설물_조사옵션_템플릿.xlsx)
  */
 (function (global) {
   'use strict';
@@ -18,6 +18,8 @@
       {
         "id": "f_1",
         "label": "분류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "화강",
@@ -25,34 +27,32 @@
           "경계석무",
           "기타"
         ],
-        "default": "화강",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "화강"
       },
       {
         "id": "f_2",
         "label": "폭",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.15",
           "0.18",
           "기타"
         ],
-        "default": "0.15",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.15"
       },
       {
         "id": "f_3",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.2",
           "기타"
         ],
-        "default": "0.2",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.2"
       }
     ]
   },
@@ -69,6 +69,8 @@
       {
         "id": "f_1",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "AS",
@@ -76,22 +78,20 @@
           "비포장",
           "기타"
         ],
-        "default": "AS",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "AS"
       },
       {
         "id": "f_2",
         "label": "차선",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1차",
           "2차",
           "기타"
         ],
-        "default": "1차",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1차"
       }
     ]
   },
@@ -108,6 +108,8 @@
       {
         "id": "f_1",
         "label": "분류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "화강",
@@ -115,22 +117,20 @@
           "경계석무",
           "기타"
         ],
-        "default": "화강",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "화강"
       },
       {
         "id": "f_2",
         "label": "폭",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.2",
           "0.18",
           "기타"
         ],
-        "default": "0.2",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.2"
       }
     ]
   },
@@ -147,6 +147,8 @@
       {
         "id": "f_1",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "소고",
@@ -154,9 +156,7 @@
           "CON",
           "기타"
         ],
-        "default": "소고",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "소고"
       }
     ]
   },
@@ -173,6 +173,8 @@
       {
         "id": "f_1",
         "label": "수종",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "이팝",
@@ -180,72 +182,70 @@
           "은행",
           "기타"
         ],
-        "default": "이팝",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "이팝"
       },
       {
         "id": "f_2",
         "label": "지지대유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "지유",
           "지무",
           "기타"
         ],
-        "default": "지유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "지유"
       },
       {
         "id": "f_3",
         "label": "지지판유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "판유",
           "판무",
           "기타"
         ],
-        "default": "판유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "판유"
       },
       {
         "id": "f_4",
         "label": "흉고",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.1",
           "0.2",
           "기타"
         ],
-        "default": "0.1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.1"
       },
       {
         "id": "f_5",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "3.0",
           "기타"
         ],
-        "default": "3.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "3.0"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -262,49 +262,49 @@
       {
         "id": "f_1",
         "label": "방호",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "기타"
         ],
-        "default": "기타",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "기타"
       },
       {
         "id": "f_2",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "철재",
           "탄소",
           "기타"
         ],
-        "default": "철재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "철재"
       },
       {
         "id": "f_3",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "기타"
         ],
-        "default": "기타",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "기타"
       },
       {
         "id": "f_4",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -321,49 +321,49 @@
       {
         "id": "f_1",
         "label": "방호",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "기타"
         ],
-        "default": "기타",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "기타"
       },
       {
         "id": "f_2",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "철재",
           "탄소",
           "기타"
         ],
-        "default": "철재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "철재"
       },
       {
         "id": "f_3",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "기타"
         ],
-        "default": "기타",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "기타"
       },
       {
         "id": "f_4",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -380,57 +380,59 @@
       {
         "id": "f_1",
         "label": "종류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "원형",
           "강판",
           "기타"
         ],
-        "default": "원형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "원형"
       },
       {
         "id": "f_2",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "철재",
           "탄소",
           "기타"
         ],
-        "default": "철재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "철재"
       },
       {
         "id": "f_3",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "가오스형",
           "기타"
         ],
-        "default": "가오스형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "가오스형"
       },
       {
         "id": "f_4",
         "label": "광원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "LED",
           "고압나트륨",
           "기타"
         ],
-        "default": "LED",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "LED"
       },
       {
         "id": "f_5",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "10.0",
@@ -438,13 +440,13 @@
           "7.0",
           "기타"
         ],
-        "default": "10.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "10.0"
       },
       {
         "id": "f_6",
         "label": "암길이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "/1.7",
@@ -452,21 +454,19 @@
           "/0.8",
           "기타"
         ],
-        "default": "/1.7",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "/1.7"
       },
       {
         "id": "f_7",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -483,57 +483,59 @@
       {
         "id": "f_1",
         "label": "종류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "원형",
           "강판",
           "기타"
         ],
-        "default": "원형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "원형"
       },
       {
         "id": "f_2",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "철재",
           "탄소",
           "기타"
         ],
-        "default": "철재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "철재"
       },
       {
         "id": "f_3",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "가오스형",
           "기타"
         ],
-        "default": "가오스형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "가오스형"
       },
       {
         "id": "f_4",
         "label": "광원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "LED",
           "고압나트륨",
           "기타"
         ],
-        "default": "LED",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "LED"
       },
       {
         "id": "f_5",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "10.0",
@@ -541,13 +543,13 @@
           "7.0",
           "기타"
         ],
-        "default": "10.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "10.0"
       },
       {
         "id": "f_6",
         "label": "암길이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "/1.7",
@@ -555,58 +557,56 @@
           "/0.8",
           "기타"
         ],
-        "default": "/1.7",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "/1.7"
       },
       {
         "id": "f_7",
         "label": "보안등유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "+보안등",
           "기타"
         ],
-        "default": "+보안등",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "+보안등"
       },
       {
         "id": "f_8",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "가오스형",
           "기타"
         ],
-        "default": "가오스형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "가오스형"
       },
       {
         "id": "f_9",
         "label": "광원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "LED",
           "고압나트륨",
           "기타"
         ],
-        "default": "LED",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "LED"
       },
       {
         "id": "f_10",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -623,27 +623,27 @@
       {
         "id": "f_1",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "가오스형",
           "기타"
         ],
-        "default": "가오스형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "가오스형"
       },
       {
         "id": "f_2",
         "label": "광원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "LED",
           "고압나트륨",
           "기타"
         ],
-        "default": "LED",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "LED"
       }
     ]
   },
@@ -660,77 +660,77 @@
       {
         "id": "f_1",
         "label": "종류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "원형",
           "강판",
           "기타"
         ],
-        "default": "원형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "원형"
       },
       {
         "id": "f_2",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "철재",
           "탄소",
           "기타"
         ],
-        "default": "철재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "철재"
       },
       {
         "id": "f_3",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "가오스형",
           "기타"
         ],
-        "default": "가오스형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "가오스형"
       },
       {
         "id": "f_4",
         "label": "광원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "LED",
           "고압나트륨",
           "기타"
         ],
-        "default": "LED",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "LED"
       },
       {
         "id": "f_5",
         "label": "암길이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1.0",
           "기타"
         ],
-        "default": "1.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1.0"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -747,27 +747,27 @@
       {
         "id": "f_1",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "가오스형",
           "기타"
         ],
-        "default": "가오스형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "가오스형"
       },
       {
         "id": "f_2",
         "label": "광원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "LED",
           "고압나트륨",
           "기타"
         ],
-        "default": "LED",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "LED"
       }
     ]
   },
@@ -784,6 +784,8 @@
       {
         "id": "f_1",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "일자",
@@ -792,48 +794,46 @@
           "험프/지그재그",
           "기타"
         ],
-        "default": "일자",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "일자"
       },
       {
         "id": "f_2",
         "label": "신호등유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "신유",
           "신무",
           "기타"
         ],
-        "default": "신유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "신유"
       },
       {
         "id": "f_3",
         "label": "장평유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "장유",
           "장무",
           "기타"
         ],
-        "default": "장유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "장유"
       },
       {
         "id": "f_4",
         "label": "턱낮춤유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "낮유",
           "낮무",
           "기타"
         ],
-        "default": "낮유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "낮유"
       }
     ]
   },
@@ -850,14 +850,14 @@
       {
         "id": "f_1",
         "label": "간격",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1.5",
           "기타"
         ],
-        "default": "1.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1.5"
       }
     ]
   },
@@ -874,6 +874,8 @@
       {
         "id": "f_1",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "점.선",
@@ -881,21 +883,19 @@
           "선",
           "기타"
         ],
-        "default": "점.선",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "점.선"
       },
       {
         "id": "f_2",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.3",
           "기타"
         ],
-        "default": "0.3",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.3"
       }
     ]
   },
@@ -934,6 +934,8 @@
       {
         "id": "f_1",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "수지도포",
@@ -941,9 +943,7 @@
           "투스콘",
           "기타"
         ],
-        "default": "수지도포",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "수지도포"
       }
     ]
   },
@@ -960,6 +960,8 @@
       {
         "id": "f_1",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "AS",
@@ -967,34 +969,32 @@
           "투스콘",
           "기타"
         ],
-        "default": "AS",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "AS"
       },
       {
         "id": "f_2",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "전용",
           "보겸",
           "기타"
         ],
-        "default": "전용",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "전용"
       },
       {
         "id": "f_3",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1011,6 +1011,8 @@
       {
         "id": "f_1",
         "label": "종류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "흡음",
@@ -1018,57 +1020,55 @@
           "혼합",
           "기타"
         ],
-        "default": "흡음",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "흡음"
       },
       {
         "id": "f_2",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "철재",
           "기타"
         ],
-        "default": "철재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "철재"
       },
       {
         "id": "f_3",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "5.0",
           "기타"
         ],
-        "default": "5.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "5.0"
       },
       {
         "id": "f_4",
         "label": "기초높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1.0",
           "기타"
         ],
-        "default": "1.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1.0"
       },
       {
         "id": "f_5",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1096,6 +1096,8 @@
       {
         "id": "f_1",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.0",
@@ -1103,34 +1105,32 @@
           "0.2",
           "기타"
         ],
-        "default": "0.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.0"
       },
       {
         "id": "f_2",
         "label": "표지판유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "표유",
           "표무",
           "기타"
         ],
-        "default": "표유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "표유"
       },
       {
         "id": "f_3",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1147,39 +1147,39 @@
       {
         "id": "f_1",
         "label": "폭",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.2",
           "0.5",
           "기타"
         ],
-        "default": "0.2",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.2"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.5~1.0",
           "기타"
         ],
-        "default": "0.5~1.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.5~1.0"
       },
       {
         "id": "f_3",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1196,39 +1196,39 @@
       {
         "id": "f_1",
         "label": "폭",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.2",
           "0.3",
           "기타"
         ],
-        "default": "0.2",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.2"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.5~1.0",
           "기타"
         ],
-        "default": "0.5~1.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.5~1.0"
       },
       {
         "id": "f_3",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1245,6 +1245,8 @@
       {
         "id": "f_1",
         "label": "종류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "녹지대",
@@ -1254,45 +1256,43 @@
           "가드펜스",
           "기타"
         ],
-        "default": "녹지대",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "녹지대"
       },
       {
         "id": "f_2",
         "label": "폭",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.2",
           "기타"
         ],
-        "default": "0.2",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.2"
       },
       {
         "id": "f_3",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1.0",
           "기타"
         ],
-        "default": "1.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1.0"
       },
       {
         "id": "f_4",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1331,76 +1331,76 @@
       {
         "id": "f_1",
         "label": "정류장명",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
-          "입력생략",
+          "--",
           "기타"
         ],
-        "default": "--",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "--"
       },
       {
         "id": "f_2",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "스텐미러",
           "기타"
         ],
-        "default": "스텐미러",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "스텐미러"
       },
       {
         "id": "f_3",
         "label": "벤치수",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1",
           "기타"
         ],
-        "default": "1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1"
       },
       {
         "id": "f_4",
         "label": "베이유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "베이유",
           "베이무",
           "기타"
         ],
-        "default": "베이유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "베이유"
       },
       {
         "id": "f_5",
         "label": "표지판유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "표유",
           "표무",
           "기타"
         ],
-        "default": "표유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "표유"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1417,27 +1417,27 @@
       {
         "id": "f_1",
         "label": "종류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "SW",
           "TR",
           "기타"
         ],
-        "default": "SW",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "SW"
       },
       {
         "id": "f_2",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1454,34 +1454,36 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "측주",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "3.0",
           "기타"
         ],
-        "default": "3.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "3.0"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "%%C600",
@@ -1493,13 +1495,13 @@
           "0.6*0.2",
           "기타"
         ],
-        "default": "%%C600",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "%%C600"
       },
       {
         "id": "f_4",
         "label": "내용",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "소방용수",
@@ -1509,34 +1511,32 @@
           "어린이보호구역/어린이보호/최고속도제한",
           "기타"
         ],
-        "default": "소방용수",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "소방용수"
       },
       {
         "id": "f_5",
         "label": "양면유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단면",
           "양면",
           "기타"
         ],
-        "default": "단면",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "단면"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1553,39 +1553,39 @@
       {
         "id": "f_1",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "원형",
           "강판",
           "기타"
         ],
-        "default": "원형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "원형"
       },
       {
         "id": "f_2",
         "label": "개수",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1",
           "기타"
         ],
-        "default": "1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1"
       },
       {
         "id": "f_3",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1602,55 +1602,55 @@
       {
         "id": "f_1",
         "label": "지주형식",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "편지",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1.8",
           "기타"
         ],
-        "default": "1.8",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1.8"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "%%C1000",
           "%%C1200",
           "기타"
         ],
-        "default": "%%C1000",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "%%C1000"
       },
       {
         "id": "f_4",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1667,18 +1667,20 @@
       {
         "id": "f_1",
         "label": "개수",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "2",
           "기타"
         ],
-        "default": "2",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "2"
       },
       {
         "id": "f_2",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "원형",
@@ -1686,13 +1688,13 @@
           "화강석",
           "기타"
         ],
-        "default": "원형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "원형"
       },
       {
         "id": "f_3",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "우레탄(스텐)",
@@ -1700,33 +1702,31 @@
           "스텐",
           "기타"
         ],
-        "default": "우레탄(스텐)",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "우레탄(스텐)"
       },
       {
         "id": "f_4",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "0.8",
           "기타"
         ],
-        "default": "0.8",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "0.8"
       },
       {
         "id": "f_5",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1743,18 +1743,20 @@
       {
         "id": "f_1",
         "label": "형태",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "발광형",
           "기타"
         ],
-        "default": "발광형",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "발광형"
       },
       {
         "id": "f_2",
         "label": "표시방식",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "문자식",
@@ -1762,37 +1764,35 @@
           "혼합식",
           "기타"
         ],
-        "default": "문자식",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "문자식"
       },
       {
         "id": "f_3",
         "label": "지주형식",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "편지",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_4",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1809,6 +1809,8 @@
       {
         "id": "f_1",
         "label": "종류",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "방향",
@@ -1818,25 +1820,25 @@
           "예고",
           "기타"
         ],
-        "default": "방향",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "방향"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "5.5",
           "기타"
         ],
-        "default": "5.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "5.5"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "4.5*1.4",
@@ -1845,49 +1847,47 @@
           "1.5*1.0",
           "기타"
         ],
-        "default": "4.5*1.4",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "4.5*1.4"
       },
       {
         "id": "f_4",
         "label": "보조유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "보유",
           "보무"
         ],
-        "default": "보유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "보유"
       },
       {
         "id": "f_5",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "편지",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -1904,6 +1904,8 @@
       {
         "id": "f_1",
         "label": "차신형식",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "횡3*1",
@@ -1912,58 +1914,58 @@
           "횡4*2",
           "기타"
         ],
-        "default": "횡3*1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "횡3*1"
       },
       {
         "id": "f_2",
         "label": "구분",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "보신"
         ],
-        "default": "보신",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "보신"
       },
       {
         "id": "f_3",
         "label": "보신형식",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "종2*1",
           "종2*2",
           "기타"
         ],
-        "default": "종2*1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "종2*1"
       },
       {
         "id": "f_4",
         "label": "잔여유뮤",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "잔유",
           "잔무",
           "기타"
         ],
-        "default": "잔유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "잔유"
       },
       {
         "id": "f_5",
         "label": "측주",
-        "type": "text",
-        "default": "",
         "isSupport": false,
-        "isPhoto": false
+        "isPhoto": false,
+        "type": "text",
+        "default": ""
       },
       {
         "id": "f_6",
         "label": "횡보등유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "횡보등1",
@@ -1971,21 +1973,19 @@
           "입력생략",
           "기타"
         ],
-        "default": "횡보등1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "횡보등1"
       },
       {
         "id": "f_7",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2002,6 +2002,8 @@
       {
         "id": "f_1",
         "label": "차신형식",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "횡3*1",
@@ -2010,32 +2012,30 @@
           "횡4*2",
           "기타"
         ],
-        "default": "횡3*1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "횡3*1"
       },
       {
         "id": "f_2",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "측주"
         ],
-        "default": "측주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "측주"
       },
       {
         "id": "f_3",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2052,43 +2052,45 @@
       {
         "id": "f_1",
         "label": "보신형식",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "종2*1",
           "종2*2",
           "기타"
         ],
-        "default": "종2*1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "종2*1"
       },
       {
         "id": "f_2",
         "label": "잔여유뮤",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "잔유",
           "잔무",
           "기타"
         ],
-        "default": "잔유",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "잔유"
       },
       {
         "id": "f_3",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "측주"
         ],
-        "default": "측주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "측주"
       },
       {
         "id": "f_4",
         "label": "횡보등유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "횡보등1",
@@ -2096,21 +2098,19 @@
           "입력생략",
           "기타"
         ],
-        "default": "횡보등1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "횡보등1"
       },
       {
         "id": "f_5",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2127,34 +2127,36 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "측주",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "2.5",
           "기타"
         ],
-        "default": "2.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "2.5"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "%%C600",
@@ -2170,13 +2172,13 @@
           "1.0*1.0",
           "기타"
         ],
-        "default": "%%C600",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "%%C600"
       },
       {
         "id": "f_4",
         "label": "내용",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "자전거및보행자겸용도로",
@@ -2191,34 +2193,32 @@
           "어린이보호",
           "기타"
         ],
-        "default": "자전거및보행자겸용도로",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "자전거및보행자겸용도로"
       },
       {
         "id": "f_5",
         "label": "양면유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "양면",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "양면",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "양면"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2235,34 +2235,36 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "측주",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "2.5",
           "기타"
         ],
-        "default": "2.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "2.5"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "%%C600",
@@ -2278,13 +2280,13 @@
           "1.0*1.0",
           "기타"
         ],
-        "default": "%%C600",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "%%C600"
       },
       {
         "id": "f_4",
         "label": "내용",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "최고속도제한",
@@ -2297,34 +2299,32 @@
           "차높이제한",
           "기타"
         ],
-        "default": "최고속도제한",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "최고속도제한"
       },
       {
         "id": "f_5",
         "label": "양면유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "양면",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "양면",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "양면"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2341,34 +2341,36 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "측주",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "2.5",
           "기타"
         ],
-        "default": "2.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "2.5"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "%%C600",
@@ -2384,13 +2386,13 @@
           "1.0*1.0",
           "기타"
         ],
-        "default": "%%C600",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "%%C600"
       },
       {
         "id": "f_4",
         "label": "내용",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "과속방지턱",
@@ -2402,34 +2404,32 @@
           "어린이보호",
           "기타"
         ],
-        "default": "과속방지턱",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "과속방지턱"
       },
       {
         "id": "f_5",
         "label": "양면유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "양면",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "양면",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "양면"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2446,34 +2446,36 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "측주",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "2.5",
           "기타"
         ],
-        "default": "2.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "2.5"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1.0*1.0",
@@ -2482,13 +2484,13 @@
           "0.4*0.2",
           "기타"
         ],
-        "default": "1.0*1.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1.0*1.0"
       },
       {
         "id": "f_4",
         "label": "내용",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "어린이보호해제",
@@ -2504,34 +2506,32 @@
           "좌회전시보행신호시",
           "기타"
         ],
-        "default": "어린이보호해제",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "어린이보호해제"
       },
       {
         "id": "f_5",
         "label": "양면유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "양면",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "양면",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "양면"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2548,40 +2548,40 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "강관",
           "강판",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "강관",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "강관"
       },
       {
         "id": "f_2",
         "label": "개수",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1",
           "기타"
         ],
-        "default": "1",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1"
       },
       {
         "id": "f_3",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2598,79 +2598,79 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "측주",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "2.5",
           "기타"
         ],
-        "default": "2.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "2.5"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "1.0*1.0",
           "기타"
         ],
-        "default": "1.0*1.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "1.0*1.0"
       },
       {
         "id": "f_4",
         "label": "내용",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "현장사무소",
           "기타"
         ],
-        "default": "현장사무소",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "현장사무소"
       },
       {
         "id": "f_5",
         "label": "양면유무",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "양면",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "양면",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "양면"
       },
       {
         "id": "f_6",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2687,14 +2687,14 @@
       {
         "id": "f_1",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2711,6 +2711,8 @@
       {
         "id": "f_1",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "합성재",
@@ -2718,21 +2720,19 @@
           "플라스틱",
           "기타"
         ],
-        "default": "합성재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "합성재"
       },
       {
         "id": "f_2",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2749,6 +2749,8 @@
       {
         "id": "f_1",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "철조망",
@@ -2756,21 +2758,19 @@
           "CON",
           "기타"
         ],
-        "default": "철조망",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "철조망"
       },
       {
         "id": "f_2",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2787,14 +2787,14 @@
       {
         "id": "f_1",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2811,14 +2811,14 @@
       {
         "id": "f_1",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2835,51 +2835,51 @@
       {
         "id": "f_1",
         "label": "형식",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "혼합",
           "유개",
           "무개"
         ],
-        "default": "혼합",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "혼합"
       },
       {
         "id": "f_2",
         "label": "거치대수",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "10",
           "개수"
         ],
-        "default": "10",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "10"
       },
       {
         "id": "f_3",
         "label": "시설길이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "3.0",
           "기타"
         ],
-        "default": "3.0",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "3.0"
       },
       {
         "id": "f_4",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2891,44 +2891,19 @@
     "detectionLayers": [
       "전력주"
     ],
-    "isSubAttachable": true,
+    "isSubAttachable": false,
     "fields": [
       {
         "id": "f_1",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
-      }
-    ]
-  },
-  "통신주": {
-    "title": "통신주",
-    "layer": "통신주_T",
-    "color": 1,
-    "prefix": "통신주",
-    "detectionLayers": [
-      "통신주",
-      "통신"
-    ],
-    "isSubAttachable": true,
-    "fields": [
-      {
-        "id": "f_1",
-        "label": "사진",
-        "type": "select",
-        "options": [
-          "사진",
-          "입력생략"
-        ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2945,14 +2920,14 @@
       {
         "id": "f_1",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2969,14 +2944,14 @@
       {
         "id": "f_1",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -2993,14 +2968,14 @@
       {
         "id": "f_1",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -3017,6 +2992,8 @@
       {
         "id": "f_1",
         "label": "재질",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "목재",
@@ -3024,21 +3001,19 @@
           "화강석",
           "기타"
         ],
-        "default": "목재",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "목재"
       },
       {
         "id": "f_2",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   },
@@ -3055,54 +3030,54 @@
       {
         "id": "f_1",
         "label": "지주",
+        "isSupport": true,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "단주",
           "복주",
           "측주",
           "현수",
-          "입력생략",
+          "삭제",
           "기타"
         ],
-        "default": "단주",
-        "isSupport": true,
-        "isPhoto": false
+        "default": "단주"
       },
       {
         "id": "f_2",
         "label": "높이",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "2.5",
           "기타"
         ],
-        "default": "2.5",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "2.5"
       },
       {
         "id": "f_3",
         "label": "제원",
+        "isSupport": false,
+        "isPhoto": false,
         "type": "select",
         "options": [
           "260*700",
           "기타"
         ],
-        "default": "260*700",
-        "isSupport": false,
-        "isPhoto": false
+        "default": "260*700"
       },
       {
         "id": "f_4",
         "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
         "type": "select",
         "options": [
           "사진",
           "입력생략"
         ],
-        "default": "사진",
-        "isSupport": false,
-        "isPhoto": true
+        "default": "사진"
       }
     ]
   }

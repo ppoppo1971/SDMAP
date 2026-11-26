@@ -4,11 +4,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NDMAP 도로대장 웹 편집기 (PC - 20261020 평택시 고도화)</title>
+  <title>NDMAP 도로대장 웹 편집기 (V02)</title>
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <!-- 구글 폰트 Inter 로드 -->
+  <!-- 구글 폰트 Inter 및 사진 실측 스타일시트 로드 -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="photo-measure.css?v=2.0">
   <style>
     :root {
       --bg-main: #121214;
@@ -2824,9 +2825,27 @@
     </div>
 
     <div class="header-actions">
+      <!-- 좌표계 실시간 선택 (도면/폴더 로드 시 자동 감지 및 수동 변경 지원) -->
+      <select id="pc-crs-select" class="btn" title="도면 좌표계 선택 (변경 시 도면·마커 위치 즉시 재정렬)"
+        style="padding: 7px 10px; font-size: 12px; cursor: pointer; background: rgba(30, 30, 38, 0.9); color: #e5e7eb;">
+        <option value="EPSG:5186">중부원점 (5186)</option>
+        <option value="EPSG:5187">동부원점 (5187)</option>
+        <option value="EPSG:5185">서부원점 (5185)</option>
+        <option value="EPSG:5188">동해원점 (5188)</option>
+        <option value="EPSG:5181">중부 50만 (5181)</option>
+        <option value="EPSG:5179">UTM-K (5179)</option>
+      </select>
+
       <!-- 1단계: 작업 폴더 열기 (ShowDirectoryPicker API 사용) -->
       <button class="btn" id="open-folder-btn">작업 폴더 열기</button>
       <input type="file" id="folder-fallback-input" webkitdirectory directory multiple style="display:none">
+
+      <!-- 조사항목 엑셀(.xlsx) 즉시 불러오기 -->
+      <div class="file-input-wrapper">
+        <button class="btn" id="pc-excel-btn" title="지자체별 시설물 조사옵션 엑셀(.xlsx) 즉시 적용"
+          style="border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.06); color: #6ee7b7;">조사항목 엑셀</button>
+        <input type="file" id="pc-excel-input" accept=".xlsx,.xlsm">
+      </div>
 
       <!-- 참조 파일 열기 (자동완성 단어 누적용) -->
       <div class="file-input-wrapper">
@@ -2840,6 +2859,10 @@
         <button class="btn">DXF 파일 열기</button>
         <input type="file" id="dxf-file-input" accept=".dxf">
       </div>
+
+      <!-- 수정본 ZIP 압축 백업 -->
+      <button class="btn" id="export-zip-btn" disabled title="수정된 메타데이터와 사진을 ZIP 압축파일로 내보내기"
+        style="border-color: rgba(56, 189, 248, 0.4); color: #7dd3fc;">ZIP 백업</button>
     </div>
   </header>
 
@@ -3159,18 +3182,19 @@
   </div>
 
   <!-- 설정 및 데이터 변환 스크립트 로드 -->
-  <script src="config.js"></script>
-  <script src="facility-config.js?v=5.2"></script>
+  <script src="config.js?v=2.0"></script>
+  <script src="facility-config.js?v=2.0"></script>
+  <script src="facility-spec-engine.js?v=2.0"></script>
   <!-- 좌표계 변환 라이브러리 (Proj4js: 로컬 오프라인 즉시 로드) -->
   <script src="libs/proj4.js"></script>
   <!-- DXF 파서 및 GeoJSON 변환 엔진 -->
   <script src="libs/dxf-parser.min.js"></script>
-  <script src="dxf-to-geojson.js"></script>
+  <script src="dxf-to-geojson.js?v=2.0"></script>
   <!-- JSZip 라이브러리 (ZIP 파일 해제 및 생성용: 로컬 오프라인 즉시 로드) -->
   <script src="libs/jszip.min.js"></script>
   <!-- 메인 웹 편집기 비즈니스 로직 -->
-  <script src="photo-measure.js?v=6.7"></script>
-  <script src="map-editor_v3.js?v=8.2"></script>
+  <script src="photo-measure.js?v=2.0"></script>
+  <script src="map-editor_v3.js?v=2.0"></script>
 
   <!-- 구글 맵 동적 로딩 -->
   <script>

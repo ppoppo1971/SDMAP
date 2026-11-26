@@ -22,566 +22,304 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   function showRelatedSpecSlideBar() {}
   function triggerRelatedSpecCheck() {}
 
-  // 시설물 제원 포맷 및 입력 양식 설정 (facility-config.js 연동)
-  var FACILITY_CONFIG = window.FACILITY_CONFIG || {
-    '참고사항': {
-      title: '참고사항',
-      layer: '참고사항_T',
-      prefix: '',
-      fields: [
-        { id: 'memo', label: '메모 (참고 내용 입력)', type: 'text', placeholder: '참고 메모 입력', default: '' }
-      ]
-    },
-    '가로등': {
-      title: '가로등',
-      layer: '가로등_T',
-      prefix: '가로등',
-      fields: [
-        { id: 'type1', label: '종류', type: 'select', options: ['기본', '2등형', '기타'], default: '기본' },
-        { id: 'type2', label: '재질', type: 'select', options: ['강관', '강판', '기타'], default: '강관' },
-        { id: 'lightSource', label: '광원', type: 'select', options: ['LED', '고압나트륨', '기타'], default: 'LED' },
-        { id: 'type3', label: '수량/높이', type: 'select', options: ['1', '2', '3', '4', '기타'], default: '1' }
-      ]
-    },
-    '석축': {
-      title: '석축',
-      layer: '석축_T',
-      prefix: '',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['석축', '화강암', '기타'], default: '석축' },
-        { id: 'maxH', label: '최대 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'minH', label: '최소 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'width', label: '폭', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '옹벽': {
-      title: '옹벽',
-      layer: '옹벽_T',
-      prefix: '옹벽',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['중력식', '반중력식', '보강토', '기타'], default: '중력식' },
-        { id: 'maxH', label: '최대 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'minH', label: '최소 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'width', label: '폭', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '절개면': {
-      title: '절개면',
-      layer: '절개면_T',
-      prefix: '절개면',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['흙', '암사면', '혼합사면', '기타'], default: '흙' },
-        { id: 'maxH', label: '최대 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'minH', label: '최소 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'gradient', label: '경사도', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '성토면': {
-      title: '성토면',
-      layer: '성토면_T',
-      prefix: '성토면',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['흙', '암사면', '혼합사면', '기타'], default: '흙' },
-        { id: 'maxH', label: '최대 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'minH', label: '최소 높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'gradient', label: '경사도', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '배수암거': {
-      title: '배수암거',
-      layer: '배수암거_T',
-      prefix: '배수암거',
-      joinFormat: 'dimension/type/wing/sump',
-      fields: [
-        { id: 'width', label: '가로', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'height', label: '세로', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'type', label: '재질', type: 'select', options: ['콘크리트', '기타'], default: '콘크리트' },
-        { id: 'wing', label: '날개벽', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'sump', label: '집수정', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '배수관': {
-      title: '배수관',
-      layer: '배수관_T',
-      prefix: '배수관',
-      fields: [
-        { id: 'spec', label: '규격', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'type', label: '재질', type: 'select', options: ['흄관', 'PE', 'PVC', 'CSP', '기타'], default: '흄관' },
-        { id: 'length', label: '연장', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'wing', label: '날개벽', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'sump', label: '집수정', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '측구': {
-      title: '측구',
-      layer: '측구_T',
-      prefix: '측구',
-      joinFormat: 'type/dimension',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['L형', 'U형', 'V형', '토사형', '옹벽형', '기타'], default: 'L형' },
-        { id: 'width', label: '가로', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'height', label: '세로', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '중앙분리대': {
-      title: '중앙분리대',
-      layer: '중앙분리대_T',
-      prefix: '중앙분리대',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['가드레일', '가드펜스', '가드파이프', '연석형', '기타'], default: '가드레일' },
-        { id: 'material', label: '재질', type: 'select', options: ['탄소', '기타'], default: '탄소' },
-        { id: 'width', label: '폭', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'height', label: '높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '차량방호시설': {
-      title: '차량방호시설',
-      layer: '차량방호_T',
-      prefix: '차량방호',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['가드레일', '가드펜스', '가드파이프', '연석형', '기타'], default: '가드레일' },
-        { id: 'material', label: '재질', type: 'select', options: ['탄소', '기타'], default: '탄소' },
-        { id: 'height', label: '높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '낙석방지시설': {
-      title: '낙석방지시설',
-      layer: '낙석방지_T',
-      prefix: '낙석방지',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['낙석방지책', '낙석방지망', '기타'], default: '낙석방지책' },
-        { id: 'height', label: '높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '주의표지': {
-      title: '주의표지',
-      layer: '주의표지_T',
-      prefix: '주의표지',
-      fields: [
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '측주', '편지', '부착', '복합', '문형식', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '기타표지': {
-      title: '기타표지',
-      layer: '기타표지_T',
-      prefix: '기타표지',
-      fields: [
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '측주', '편지', '부착', '복합', '문형식', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '규제표지': {
-      title: '규제표지',
-      layer: '규제표지_T',
-      prefix: '규제표지',
-      fields: [
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '측주', '편지', '부착', '복합', '문형식', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '지시표지': {
-      title: '지시표지',
-      layer: '지시표지_T',
-      prefix: '지시표지',
-      fields: [
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '측주', '편지', '부착', '복합', '문형식', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '보조표지': {
-      title: '보조표지',
-      layer: '보조표지_T',
-      prefix: '보조표지',
-      fields: [
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '측주', '편지', '부착', '복합', '문형식', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '교통기타': {
-      title: '교통기타',
-      layer: '교통기타_T',
-      prefix: '교통기타',
-      fields: [
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '측주', '편지', '부착', '복합', '문형식', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '갈매기표지': {
-      title: '갈매기표지',
-      layer: '갈매기_T',
-      prefix: '갈매기표지',
-      fields: [
-        { id: 'type', label: '구분', type: 'select', options: ['양면', '단면'], default: '양면' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '기타'], default: '단주' }
-      ]
-    },
-    '도로반사경': {
-      title: '도로반사경',
-      layer: '도로반사경_T',
-      prefix: '도로반사경',
-      fields: [
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '기타'], default: '단주' },
-        { id: 'count', label: '수량', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    'CCTV': {
-      title: 'CCTV',
-      layer: 'CCTV_T',
-      prefix: 'CCTV',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['무인단속카메라', '과속카메라', '기타'], default: '무인단속카메라' },
-        { id: 'count', label: '수량', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '주차장': {
-      title: '주차장',
-      layer: '주차장_T',
-      prefix: '주차장',
-      fields: []
-    },
-    '새주소': {
-      title: '새주소',
-      layer: '새주소_T',
-      prefix: '새주소',
-      fields: [
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '부착', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '전광표지': {
-      title: '전광표지',
-      layer: '전광표지_T',
-      prefix: '전광표지',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['발광형', '반사형', '기타'], default: '발광형' },
-        { id: 'style', label: '표출형식', type: 'select', options: ['문자식', '도형식', '차량제어식', '동영상식', '기타'], default: '문자식' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['현수식', '복주', '단주', '기타'], default: '현수식' }
-      ]
-    },
-    '보안등': {
-      title: '보안등',
-      layer: '보안등_T',
-      prefix: '보안등',
-      fields: [
-        { id: 'type1', label: '종류', type: 'select', options: ['기본', '2등형', '기타'], default: '기본' },
-        { id: 'type2', label: '재질', type: 'select', options: ['강관', '강판', '기타'], default: '강관' },
-        { id: 'lightSource', label: '광원', type: 'select', options: ['LED', '고압나트륨', '기타'], default: 'LED' },
-        { id: 'type3', label: '수량/높이', type: 'select', options: ['1', '2', '3', '4', '기타'], default: '1' }
-      ]
-    },
-    '신호등': {
-      title: '신호등',
-      layer: '신호등_T',
-      prefix: '신호등',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['차량', '보행'], default: '차량' },
-        { id: 'style', label: '형식', type: 'select', options: ['횡4', '횡3', '종2', '종2+잔유', '기타'], default: '횡4' },
-        { id: 'count', label: '수량', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['측주', '단주', '기타'], default: '측주' },
-        { id: 'pedestrianType', label: '보행등 구분', type: 'select', options: ['보행등무', '보행등', '기타'], default: '보행등무' },
-        { id: 'pedestrianCount', label: '보행등 수량', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '과속방지턱': {
-      title: '과속방지턱',
-      layer: '과속방지턱_T',
-      prefix: '',
-      fields: [
-        { id: 'style', label: '형식', type: 'select', options: ['과속방지턱', '이미지방', '기타'], default: '과속방지턱' },
-        { id: 'material', label: '재질', type: 'select', options: ['아스팔트', '콘크리트', '기타'], default: '아스팔트' },
-        { id: 'height', label: '높이', type: 'select', options: ['0.3', '0.2', '기타'], default: '0.3' }
-      ]
-    },
-    '방음시설': {
-      title: '방음시설',
-      layer: '방음시설_T',
-      prefix: '방음시설',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['흡음', '반사', '혼합', '기타'], default: '흡음' },
-        { id: 'height', label: '높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '가로수': {
-      title: '가로수',
-      layer: '가로수_T',
-      prefix: '가로수',
-      fields: [
-        { id: 'type', label: '수종', type: 'select', options: ['이팝', '기타'], default: '이팝' }
-      ]
-    },
-    '통로박스': {
-      title: '통로박스',
-      layer: '통로박스_T',
-      prefix: '통로박스',
-      joinFormat: 'dimension/type/traffic',
-      fields: [
-        { id: 'width', label: '가로', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'height', label: '세로', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'type', label: '재질', type: 'select', options: ['RCB', '기타'], default: 'RCB' },
-        { id: 'traffic', label: '통행제한', type: 'select', options: ['차량통행', '기타'], default: '차량통행' }
-      ]
-    },
-    '과적검문소': {
-      title: '과적검문소',
-      layer: '과적검문소_T',
-      prefix: '과적검문소',
-      fields: [
-        { id: 'type', label: '종류', type: 'text', placeholder: '종류 입력', default: '종류' }
-      ]
-    },
-    '제설시설': {
-      title: '제설시설',
-      layer: '제설시설_T',
-      prefix: '제설시설',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['제설함', '기타'], default: '제설함' }
-      ]
-    },
-    '제설함': {
-      title: '제설함',
-      layer: '제설시설_T',
-      prefix: '제설시설',
-      fields: [
-        { id: 'type', label: '종류', type: 'select', options: ['제설함', '기타'], default: '제설함' }
-      ]
-    },
-    '정차대': {
-      title: '정차대',
-      layer: '정차대_T',
-      prefix: '정차대',
-      fields: [
-        { id: 'type', label: '구분', type: 'select', options: ['대기소유', '대기소무', '기타'], default: '대기소유' }
-      ]
-    },
-    '버스정류장': {
-      title: '정류장',
-      layer: '정류장_T',
-      prefix: '정류장표지',
-      fields: [
-        { id: 'type', label: '구분', type: 'select', options: ['버스', '택시'], default: '버스' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '기타'], default: '단주' }
-      ]
-    },
-    '택시정류장': {
-      title: '정류장',
-      layer: '정류장_T',
-      prefix: '정류장표지',
-      fields: [
-        { id: 'type', label: '구분', type: 'select', options: ['택시', '버스'], default: '택시' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '기타'], default: '단주' }
-      ]
-    },
-    '교량': {
-      title: '교량',
-      layer: '교량_T',
-      prefix: '교량',
-      joinFormat: 'bridgeName/material/dimension',
-      fields: [
-        { id: 'bridgeName', label: '교량명', type: 'text', placeholder: '교량명 입력', default: '' },
-        { id: 'material', label: '재질', type: 'text', placeholder: '재질 입력', default: '종류' },
-        { id: 'width', label: '폭', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' },
-        { id: 'height', label: '높이', type: 'number', isNumber: true, placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '터널': {
-      title: '터널',
-      layer: '터널_T',
-      prefix: '터널',
-      fields: [
-        { id: 'height', label: '높이 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'limitH', label: '통행제한높이 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'lanes', label: '차로수', type: 'number', placeholder: '숫자 입력', default: '' },
-        { id: 'drain', label: '배수시설 (배수시설유, 배수시설무, 기타)', type: 'select', options: ['배수시설유', '배수시설무', '기타'], default: '배수시설유' },
-        { id: 'vent', label: '환기설비 (환기설비유, 환기설비무, 기타)', type: 'select', options: ['환기설비유', '환기설비무', '기타'], default: '환기설비유' },
-        { id: 'light', label: '조명시설 (조명시설유, 조명시설무, 기타)', type: 'select', options: ['조명시설유', '조명시설무', '기타'], default: '조명시설유' },
-        { id: 'fire', label: '소화설비 (소화설비유, 소화설비무, 기타)', type: 'select', options: ['소화설비유', '소화설비무', '기타'], default: '소화설비유' }
-      ]
-    },
-    '육교': {
-      title: '육교',
-      layer: '육교_T',
-      prefix: '육교',
-      fields: [
-        { id: 'limitH', label: '통행제한높이 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'structure', label: '폭원 (구체, 계단, 기타)', type: 'select', options: ['구체', '계단', '기타'], default: '구체' },
-        { id: 'lightInfo', label: '조명시설 종류 수량 (직접 입력)', type: 'text', placeholder: '조명 시설 종류 및 수량 입력', default: '' }
-      ]
-    },
-    '지하차도': {
-      title: '지하차도',
-      layer: '지하차도_T',
-      prefix: '지하차도',
-      fields: [
-        { id: 'name', label: '레이어명', type: 'text', default: '지하차도', readonly: true },
-        { id: 'lightInfo', label: '조명시설 종류 수량 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'fireInfo', label: '소화시설 종류 수량 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'finish', label: '마감재 천정 벽체 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'wallH', label: '옹벽 높이 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'vent', label: '환기방식 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'drain', label: '배수시설 (직접 입력)', type: 'text', placeholder: '입력', default: '' }
-      ]
-    },
-    '지하보도': {
-      title: '지하보도',
-      layer: '지하보도_T',
-      prefix: '지하보도',
-      fields: [
-        { id: 'name', label: '레이어명', type: 'text', default: '지하보도', readonly: true },
-        { id: 'lightInfo', label: '조명시설 종류 수량 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'fireInfo', label: '소화시설 종류 수량 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'finish', label: '마감재 천정 벽체 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'wallH', label: '옹벽 높이 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'vent', label: '환기방식 (직접 입력)', type: 'text', placeholder: '입력', default: '' },
-        { id: 'drain', label: '배수시설 (직접 입력)', type: 'text', placeholder: '입력', default: '' }
-      ]
-    },
-    '오르막차로': {
-      title: '오르막차로',
-      layer: '오르막차로_T',
-      prefix: '오르막차로',
-      fields: [
-        { id: 'lanes', label: '차로수', type: 'number', placeholder: '숫자 입력', default: '' },
-        { id: 'width', label: '폭 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'gradient', label: '경사 (%)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '교차시설': {
-      title: '교차시설',
-      layer: '교차시설_T',
-      prefix: '교차시설',
-      fields: [
-        { id: 'width', label: '폭 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'height', label: '높이 (m)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' },
-        { id: 'angle', label: '교차각도 (°)', type: 'number', mode: 'decimal', placeholder: '숫자 입력', default: '' }
-      ]
-    },
-    '도로': {
-      title: '도로',
-      layer: '도로_T',
-      prefix: '',
-      fields: [
-        { id: 'material', label: '포장재질 (아스팔트, 콘크리트, 비포장, 기타)', type: 'select', options: ['아스팔트', '콘크리트', '비포장', '기타'], default: '아스팔트' },
-        { id: 'lanes', label: '차선수 (1, 2, 3, 4, 기타)', type: 'select', options: ['1', '2', '3', '4', '기타'], default: '2' }
-      ]
-    },
-    '도로표지': {
-      title: '도로표지',
-      layer: '도로표지_T',
-      prefix: '도로표지',
-      fields: [
-        { id: 'direction', label: '방향', type: 'select', options: ['방향', '이정', '안내', '예고', '기타'], default: '방향' },
-        { id: 'content', label: '내용', type: 'text', placeholder: '내용 직접 입력', default: '' },
-        { id: 'support', label: '지주형식', type: 'select', options: ['단주', '복주', '측주', '편지', '부착', '현수식', '기타'], default: '단주' }
-      ]
-    },
-    '고가도로': {
-      title: '고가도로',
-      layer: '고가도로_T',
-      prefix: '고가도로',
-      fields: [
-        { id: 'light', label: '조명시설종류수량', type: 'text', placeholder: '조명 종류 및 수량 입력', default: '' },
-        { id: 'noise', label: '방음시설종류 (흡음, 반사, 혼합, 기타)', type: 'select', options: ['흡음', '반사', '혼합', '기타'], default: '흡음' }
-      ]
-    },
-    '통신주': {
-      title: '통신주',
-      layer: '통신주_T',
-      prefix: '통신주',
-      fields: []
-    },
-    '전력주': {
-      title: '전력주',
-      layer: '전력주_T',
-      prefix: '전력주',
-      fields: []
-    },
-    '게시판': {
-      title: '게시판',
-      layer: '게시판_T',
-      prefix: '게시판',
-      fields: []
-    },
-    '미끄럼방지시설': {
-      title: '미끄럼방지시설',
-      layer: '미끄럼방지_T',
-      prefix: '미끄럼방지',
-      fields: []
-    },
-    '횡단보도': {
-      title: '횡단보도',
-      layer: '횡단보도_T',
-      prefix: '횡단보도',
-      fields: []
-    },
-    '안전지대': {
-      title: '안전지대',
-      layer: '안전지대_T',
-      prefix: '안전지대',
-      fields: []
-    },
-    '가로등제어기': {
-      title: '가로등제어기',
-      layer: '가로등제어기_T',
-      prefix: '가로등제어기',
-      fields: []
-    },
-    '신호등제어기': {
-      title: '신호등제어기',
-      layer: '신호등제어기_T',
-      prefix: '신호등제어기',
-      fields: []
-    },
-    '기타제어기': {
-      title: '기타제어기',
-      layer: '기타제어기_T',
-      prefix: '기타제어기',
-      fields: []
-    },
-    '화단': {
-      title: '화단',
-      layer: '화단_T',
-      prefix: '화단',
-      fields: []
-    },
-    '자전거도로': {
-      title: '자전거도로',
-      layer: '자전거도로_T',
-      prefix: '자전거도로',
-      fields: []
-    },
-    '그늘막': {
-      title: '그늘막',
-      layer: '그늘막_T',
-      prefix: '그늘막',
-      fields: []
-    },
-    '무단횡단방지시설': {
-      title: '무단횡단방지시설',
-      layer: '무단횡단방지_T',
-      prefix: '무단횡단방지',
-      fields: []
-    },
-    '변압기': {
-      title: '변압기',
-      layer: '변압기_T',
-      prefix: '변압기',
-      fields: []
+  // 시설물 제원 포맷 및 입력 양식 설정 (엑셀 자동변환 facility-config.js + 사용자 커스텀 엑셀 우선 적용, 구형 하드코딩 완전 제거)
+  var FACILITY_CONFIG = window.FACILITY_CONFIG || {};
+  try {
+    var savedCustomCfg = localStorage.getItem('dmap:customFacilityConfig');
+    if (savedCustomCfg) {
+      var parsedCustom = JSON.parse(savedCustomCfg);
+      if (parsedCustom && typeof parsedCustom === 'object' && Object.keys(parsedCustom).length > 0) {
+        FACILITY_CONFIG = parsedCustom;
+        window.FACILITY_CONFIG = parsedCustom;
+        console.log('NDMAP V02: 저장된 사용자 맞춤 엑셀 설정(' + Object.keys(parsedCustom).length + '종) 자동 적용됨');
+      }
     }
-  };
+  } catch (cfgErr) {
+    console.warn('사용자 커스텀 엑셀 설정 로드 건너뜀:', cfgErr);
+  }
 
   // 상태 관리 변수
   var map = null;
-  var metadata = null;      // 로드된 _metadata.json 내용
-  var dxfData = null;       // 로드된 DXF 내용
+  var metadata = null;       // 로드된 _metadata.json 내용
+  var dxfData = null;        // 로드된 DXF 원본 객체
+  var dxfParsedList = [];    // 다중 DXF 지원용 파싱 결과 배열
   var dxfBoundsLatLng = null;// DXF 경계구간 (WGS84)
   var projectBaseName = 'export';
-  
-  var photoBlobs = {};      // fileName -> Blob 원본
-  var photoBlobUrls = {};   // fileName -> Blob Object URL
-  var overlays = [];        // google.maps.OverlayView 인스턴스 배열
+  var activeCrsCode = (window.DMAP_CONFIG && window.DMAP_CONFIG.DXF_CRS) ? window.DMAP_CONFIG.DXF_CRS : 'EPSG:5186';
+
+  var photoFileEntries = {}; // fileName -> FileSystemFileHandle (지연 로딩용)
+  var photoBlobs = {};       // fileName -> Blob 원본
+  var photoBlobUrls = {};    // fileName -> Blob Object URL
+  var _photoUrlPromises = {};// 중복 로딩 방지 프로미스 맵
+  var overlays = [];         // google.maps.OverlayView 인스턴스 배열
   var selectedPhotoId = null;
-  var attributeCardIndexUnique = 0; // 다중 시설물 고유 ID를 위한 인덱스
+  var attributeCardIndexUnique = 0;
+
+  // [초고속 O(1) 해시 색인표] 클릭·검수 시 수백만 번 Array.find 반복 제거
+  var textByIdMap = new Map();
+  var photoByIdMap = new Map();
+
+  function rebuildFastIndexes() {
+    textByIdMap.clear();
+    photoByIdMap.clear();
+    if (!metadata) return;
+    if (Array.isArray(metadata.texts)) {
+      for (var i = 0; i < metadata.texts.length; i++) {
+        var t = metadata.texts[i];
+        if (t && t.id) textByIdMap.set(t.id, t);
+      }
+    }
+    if (Array.isArray(metadata.photos)) {
+      for (var j = 0; j < metadata.photos.length; j++) {
+        var p = metadata.photos[j];
+        if (p && p.id) photoByIdMap.set(p.id, p);
+      }
+    }
+  }
+
+  function getTextById(id) {
+    if (!id || !metadata || !metadata.texts) return null;
+    var hit = textByIdMap.get(id);
+    if (hit) return hit;
+    var found = metadata.texts.find(function (t) { return t && t.id === id; }) || null;
+    if (found) textByIdMap.set(id, found);
+    return found;
+  }
+
+  function getPhotoById(id) {
+    if (!id || !metadata || !metadata.photos) return null;
+    var hit = photoByIdMap.get(id);
+    if (hit) return hit;
+    var found = metadata.photos.find(function (p) { return p && p.id === id; }) || null;
+    if (found) photoByIdMap.set(id, found);
+    return found;
+  }
+
+  // [미저장 수정사항 보호 플래그]
+  var isEditFormDirty = false;
+  function markEditFormDirty() {
+    if (selectedPhotoId) isEditFormDirty = true;
+  }
+  function clearEditFormDirty() {
+    isEditFormDirty = false;
+  }
+
+  // [지연 사진 로더] 수백 장 원본 사진을 한꺼번에 읽지 않고 화면에 필요할 때 즉시 생성
+  async function ensurePhotoUrl(fileName) {
+    if (!fileName) return '';
+    if (photoBlobUrls[fileName]) return photoBlobUrls[fileName];
+    if (_photoUrlPromises[fileName]) return _photoUrlPromises[fileName];
+
+    var entry = photoFileEntries[fileName];
+    if (!entry) {
+      var lower = fileName.toLowerCase();
+      for (var k in photoFileEntries) {
+        if (k.toLowerCase() === lower) {
+          entry = photoFileEntries[k];
+          break;
+        }
+      }
+    }
+    if (!entry) return '';
+
+    _photoUrlPromises[fileName] = (async function () {
+      try {
+        var file = photoBlobs[fileName] || await entry.getFile();
+        if (file) {
+          photoBlobs[fileName] = file;
+          var url = URL.createObjectURL(file);
+          photoBlobUrls[fileName] = url;
+          return url;
+        }
+      } catch (e) {
+        console.warn('사진 지연 로드 실패:', fileName, e);
+      } finally {
+        delete _photoUrlPromises[fileName];
+      }
+      return '';
+    })();
+
+    return _photoUrlPromises[fileName];
+  }
+
+  // [대용량 DXF 화면 영역 공간 컬링(Viewport Culling)]
+  var allDxfGeoFeatures = [];
+  var dxfFeatureSpatialGrid = {};
+  var dxfOversizeFeatures = [];
+  var DXF_CULL_THRESHOLD = 3500;
+  var DXF_CELL_DEG = 0.0025;
+  var isDxfCullingEnabled = false;
+  var renderedDxfFeatureMap = new Map();
+
+  function buildDxfViewportIndex(features) {
+    allDxfGeoFeatures = features || [];
+    dxfFeatureSpatialGrid = {};
+    dxfOversizeFeatures = [];
+    renderedDxfFeatureMap.clear();
+
+    if (allDxfGeoFeatures.length < DXF_CULL_THRESHOLD) {
+      isDxfCullingEnabled = false;
+      return;
+    }
+    isDxfCullingEnabled = true;
+
+    for (var i = 0; i < allDxfGeoFeatures.length; i++) {
+      var f = allDxfGeoFeatures[i];
+      if (!f || !f.geometry || !f.geometry.coordinates) continue;
+      if (f._uid === undefined) f._uid = 'f_' + i;
+
+      var minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+      var gType = f.geometry.type;
+      var coords = f.geometry.coordinates;
+
+      if (gType === 'Point') {
+        minLng = maxLng = coords[0];
+        minLat = maxLat = coords[1];
+      } else if (gType === 'LineString') {
+        for (var c = 0; c < coords.length; c++) {
+          var pt = coords[c];
+          if (pt[0] < minLng) minLng = pt[0];
+          if (pt[0] > maxLng) maxLng = pt[0];
+          if (pt[1] < minLat) minLat = pt[1];
+          if (pt[1] > maxLat) maxLat = pt[1];
+        }
+      } else if (gType === 'Polygon' && coords[0]) {
+        var ring = coords[0];
+        for (var r = 0; r < ring.length; r++) {
+          var rpt = ring[r];
+          if (rpt[0] < minLng) minLng = rpt[0];
+          if (rpt[0] > maxLng) maxLng = rpt[0];
+          if (rpt[1] < minLat) minLat = rpt[1];
+          if (rpt[1] > maxLat) maxLat = rpt[1];
+        }
+      }
+      if (!isFinite(minLng)) continue;
+
+      var gx1 = Math.floor(minLng / DXF_CELL_DEG);
+      var gx2 = Math.floor(maxLng / DXF_CELL_DEG);
+      var gy1 = Math.floor(minLat / DXF_CELL_DEG);
+      var gy2 = Math.floor(maxLat / DXF_CELL_DEG);
+
+      if ((gx2 - gx1) * (gy2 - gy1) > 36) {
+        dxfOversizeFeatures.push(f);
+      } else {
+        for (var gx = gx1; gx <= gx2; gx++) {
+          for (var gy = gy1; gy <= gy2; gy++) {
+            var key = gx + '_' + gy;
+            if (!dxfFeatureSpatialGrid[key]) dxfFeatureSpatialGrid[key] = [];
+            dxfFeatureSpatialGrid[key].push(f);
+          }
+        }
+      }
+    }
+  }
+
+  function updateViewportDxfCulling() {
+    if (!isDxfCullingEnabled || !map || !map.data) return;
+    var b = map.getBounds();
+    if (!b) return;
+
+    var sw = b.getSouthWest();
+    var ne = b.getNorthEast();
+    var padLng = (ne.lng() - sw.lng()) * 0.25;
+    var padLat = (ne.lat() - sw.lat()) * 0.25;
+
+    var gx1 = Math.floor((sw.lng() - padLng) / DXF_CELL_DEG);
+    var gx2 = Math.floor((ne.lng() + padLng) / DXF_CELL_DEG);
+    var gy1 = Math.floor((sw.lat() - padLat) / DXF_CELL_DEG);
+    var gy2 = Math.floor((ne.lat() + padLat) / DXF_CELL_DEG);
+
+    var visibleSet = new Map();
+    for (var o = 0; o < dxfOversizeFeatures.length; o++) {
+      visibleSet.set(dxfOversizeFeatures[o]._uid, dxfOversizeFeatures[o]);
+    }
+
+    var totalCells = (gx2 - gx1 + 1) * (gy2 - gy1 + 1);
+    var step = totalCells > 400 ? Math.ceil(Math.sqrt(totalCells / 400)) : 1;
+
+    for (var gx = gx1; gx <= gx2; gx += step) {
+      for (var gy = gy1; gy <= gy2; gy += step) {
+        var bucket = dxfFeatureSpatialGrid[gx + '_' + gy];
+        if (!bucket) continue;
+        for (var k = 0; k < bucket.length; k++) {
+          var feat = bucket[k];
+          if (step > 1 && feat.geometry && feat.geometry.type === 'Point') continue;
+          visibleSet.set(feat._uid, feat);
+        }
+      }
+    }
+
+    renderedDxfFeatureMap.forEach(function (gFeature, uid) {
+      if (!visibleSet.has(uid)) {
+        map.data.remove(gFeature);
+        renderedDxfFeatureMap.delete(uid);
+      }
+    });
+
+    var toAdd = [];
+    visibleSet.forEach(function (rawFeat, uid) {
+      if (!renderedDxfFeatureMap.has(uid)) {
+        toAdd.push(rawFeat);
+      }
+    });
+
+    if (toAdd.length > 0) {
+      var added = map.data.addGeoJson({ type: 'FeatureCollection', features: toAdd });
+      for (var a = 0; a < added.length; a++) {
+        var uidAdded = toAdd[a] && toAdd[a]._uid;
+        if (uidAdded) renderedDxfFeatureMap.set(uidAdded, added[a]);
+      }
+    }
+  }
+
+  // Web Worker 비동기 DXF 파서 (file:// 직접 실행 시 자동 폴백)
+  var _pcDxfWorker = null;
+  function parseDxfTextAsync(dxfText) {
+    return new Promise(function (resolve, reject) {
+      try {
+        if (!_pcDxfWorker && typeof Worker !== 'undefined' && window.location.protocol !== 'file:') {
+          _pcDxfWorker = new Worker('dxf-worker.js');
+        }
+        if (_pcDxfWorker) {
+          var onMsg = function (ev) {
+            _pcDxfWorker.removeEventListener('message', onMsg);
+            _pcDxfWorker.removeEventListener('error', onErr);
+            if (ev.data && ev.data.type === 'parse_dxf_success') {
+              resolve(ev.data.dxfData);
+            } else {
+              reject(new Error((ev.data && ev.data.error) || 'DXF 워커 파싱 실패'));
+            }
+          };
+          var onErr = function () {
+            _pcDxfWorker.removeEventListener('message', onMsg);
+            _pcDxfWorker.removeEventListener('error', onErr);
+            _pcDxfWorker = null;
+            try {
+              var pFallback = new DxfParser();
+              resolve(pFallback.parseSync(dxfText));
+            } catch (syncErr) {
+              reject(syncErr);
+            }
+          };
+          _pcDxfWorker.addEventListener('message', onMsg);
+          _pcDxfWorker.addEventListener('error', onErr);
+          _pcDxfWorker.postMessage({ type: 'parse_dxf', text: dxfText });
+          return;
+        }
+      } catch (wErr) {
+        _pcDxfWorker = null;
+      }
+
+      setTimeout(function () {
+        try {
+          var parser = new DxfParser();
+          resolve(parser.parseSync(dxfText));
+        } catch (err) {
+          reject(err);
+        }
+      }, 10);
+    });
+  }
 
   // [고도화 추가] 보라색 원 마커 모드 토글 여부 (기본 false = 큰 사진 모드)
   var isMarkerMode = false;
@@ -664,10 +402,13 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     // CAD 드로잉 선 데이터 레이어 스타일 지정 적용
     applyDxfStyleToMap();
 
-    // 줌 레벨 변경 실시간 감지 리스너 바인딩
+    // 줌 레벨 및 화면 이동 감지 리스너 바인딩
     map.addListener('dragstart', function () { collapseSpiderfy(); });
     map.addListener('click', unspiderfy);
-      map.addListener('zoom_changed', function () {
+    map.addListener('idle', function () {
+      updateViewportDxfCulling();
+    });
+    map.addListener('zoom_changed', function () {
       collapseSpiderfy();
       var zoomEl = document.getElementById('map-zoom-level');
       if (zoomEl) {
@@ -747,13 +488,75 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         isMarkerMode = !isMarkerMode;
         if (isMarkerMode) {
           markerToggleBtn.classList.add('active');
+          markerToggleBtn.textContent = '마커: 켬';
           markerToggleBtn.title = '썸네일 카드 모드로 전환';
         } else {
           markerToggleBtn.classList.remove('active');
-          markerToggleBtn.title = '보라색 원 마커 모드로 전환';
+          markerToggleBtn.textContent = '마커: 끔';
+          markerToggleBtn.title = '점 마커 모드로 전환';
         }
         updateMarkerModeOnMap();
+        overlays.forEach(function (o) { o.draw(); });
       });
+    }
+
+    // [신규 V02] 상단 좌표계 실시간 전환 드롭다운 바인딩
+    var crsSelect = document.getElementById('pc-crs-select');
+    if (crsSelect) {
+      crsSelect.value = activeCrsCode;
+      crsSelect.addEventListener('change', function () {
+        var newCrs = crsSelect.value || 'EPSG:5186';
+        applyNewCrsToProject(newCrs, true);
+      });
+    }
+
+    // [신규 V02] 조사항목 엑셀(.xlsx) 즉시 불러오기 바인딩
+    var excelInput = document.getElementById('pc-excel-input');
+    if (excelInput) {
+      excelInput.addEventListener('change', async function (e) {
+        var file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        if (!window.FacilitySpecEngine || typeof window.FacilitySpecEngine.parseExcelBufferToConfig !== 'function') {
+          alert('범용 엑셀 파서 엔진이 로드되지 않았습니다.');
+          return;
+        }
+        try {
+          showLoading(true, '조사항목 엑셀 파일 분석 중...');
+          var buf = await file.arrayBuffer();
+          var parsedCfg = await window.FacilitySpecEngine.parseExcelBufferToConfig(buf);
+          FACILITY_CONFIG = parsedCfg;
+          window.FACILITY_CONFIG = parsedCfg;
+          try {
+            localStorage.setItem('dmap:customFacilityConfig', JSON.stringify(parsedCfg));
+            localStorage.setItem('dmap:customFacilityName', file.name);
+          } catch (se) {}
+          showLoading(false);
+          updateFacilitySelectOptions();
+          updateInspectFacilityOptions();
+          if (selectedPhotoId) {
+            selectPhoto(selectedPhotoId, true, true);
+          }
+          if (typeof isInspectFilterActive === 'function' && isInspectFilterActive()) {
+            renderInspectList({ keepFilters: true });
+          }
+          showUndoToast('✅ [' + file.name + '] ' + Object.keys(parsedCfg).length + '종 시설물 옵션이 즉시 적용되었습니다!', '#34d399');
+        } catch (exErr) {
+          showLoading(false);
+          alert('엑셀 옵션 불러오기 실패:\n' + (exErr.message || exErr));
+        }
+      });
+    }
+
+    // [신규 V02] 미저장 수정 감지 이벤트 위임 (메모 및 제원 카드 입력칸)
+    var memoInputGlobal = document.getElementById('photo-memo');
+    if (memoInputGlobal) {
+      memoInputGlobal.addEventListener('input', markEditFormDirty);
+    }
+    var cardsContainerGlobal = document.getElementById('attribute-cards-container');
+    if (cardsContainerGlobal) {
+      cardsContainerGlobal.addEventListener('input', markEditFormDirty);
+      cardsContainerGlobal.addEventListener('change', markEditFormDirty);
     }
 
     // 폴더 열기 버튼 이벤트
@@ -881,80 +684,101 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       updateFloatingWindowSpecs();
     };
 
-    // [신규 고도화] 겹침 사진 썸네일 리스트 연동 지원 사진 뷰어 기동 함수
+    // [신규 고도화] 겹침 사진 썸네일 리스트 연동 지원 사진 뷰어 기동 함수 (지연 사진 로딩 완벽 지원)
     window.openPhotoViewerWithSiblings = function (activePhoto, siblings) {
-      var imgSrc = photoBlobUrls[activePhoto.fileName] || '';
+      if (!activePhoto) return;
       var numStr = '';
-      if (metadata && metadata.texts && activePhoto.numTextId) {
-        var txtObj = metadata.texts.find(function (t) { return t.id === activePhoto.numTextId; });
+      if (activePhoto.numTextId) {
+        var txtObj = getTextById(activePhoto.numTextId);
         if (txtObj) numStr = '#' + txtObj.text;
       }
       if (!numStr) numStr = '사진';
       var srcTag = activePhoto.sourceFile ? ' [' + activePhoto.sourceFile + ']' : '';
       var photoTitle = '사진 원본 보기 (' + numStr + ' - ' + activePhoto.fileName + srcTag + ')';
 
-      // 1. 기본 뷰어를 지도 영역 꽉 찬 최대화 형태로 로딩
-      openPhotoViewer(imgSrc, photoTitle);
+      var cachedUrl = photoBlobUrls[activePhoto.fileName] || '';
+      openPhotoViewer(cachedUrl, photoTitle);
+      if (!cachedUrl && activePhoto.fileName) {
+        ensurePhotoUrl(activePhoto.fileName).then(function (loadedUrl) {
+          var mainImg = getEl('image-modal-src');
+          if (mainImg && loadedUrl && selectedPhotoId === activePhoto.id) {
+            mainImg.src = loadedUrl;
+          }
+        });
+      }
 
-      // 2. 겹친 사진이 2장 이상일 때만 하단 썸네일 슬라이더 활성화
+      // 겹친 사진 또는 보조 사진(치수실측 등) 썸네일 슬라이더 구성
       var thumbContainer = getEl('floating-window-thumbnails');
       if (!thumbContainer) return;
 
+      var displayItems = [];
       if (siblings && siblings.length > 1) {
+        displayItems = siblings.map(function (sp) { return { photo: sp, fileName: sp.fileName, isSibling: true }; });
+      } else if (activePhoto.subPhotos && activePhoto.subPhotos.length > 1) {
+        displayItems = activePhoto.subPhotos.map(function (subP) { return { photo: activePhoto, fileName: subP.fileName, isSibling: false }; });
+      } else if (activePhoto.subPhotos && activePhoto.subPhotos.length === 1 && activePhoto.subPhotos[0].fileName !== activePhoto.fileName) {
+        displayItems = [
+          { photo: activePhoto, fileName: activePhoto.fileName, isSibling: false },
+          { photo: activePhoto, fileName: activePhoto.subPhotos[0].fileName, isSibling: false }
+        ];
+      }
+
+      if (displayItems.length > 1) {
         thumbContainer.innerHTML = '';
         thumbContainer.style.display = 'flex';
 
-        siblings.forEach(function (p) {
+        displayItems.forEach(function (entryObj, idx) {
+          var p = entryObj.photo;
+          var fName = entryObj.fileName;
           var item = document.createElement('div');
           item.className = 'floating-thumb-item';
-          if (p.id === activePhoto.id) {
+          if ((entryObj.isSibling && p.id === activePhoto.id) || (!entryObj.isSibling && idx === 0)) {
             item.classList.add('active');
           }
 
           var img = document.createElement('img');
-          img.src = photoBlobUrls[p.fileName] || '';
-          img.alt = p.fileName;
+          img.alt = fName;
+          if (photoBlobUrls[fName]) {
+            img.src = photoBlobUrls[fName];
+          } else {
+            ensurePhotoUrl(fName).then(function (u) { if (u) img.src = u; });
+          }
           item.appendChild(img);
 
-          // 사진 번호 오버레이 레이블 표시
           var pNum = '';
-          if (metadata && metadata.texts && p.numTextId) {
-            var txtObj = metadata.texts.find(function (t) { return t.id === p.numTextId; });
-            if (txtObj) pNum = txtObj.text;
+          if (p.numTextId) {
+            var nTxt = getTextById(p.numTextId);
+            if (nTxt) pNum = nTxt.text;
           }
           if (pNum) {
             var badge = document.createElement('div');
             badge.className = 'thumb-num';
-            badge.textContent = '#' + pNum;
+            badge.textContent = entryObj.isSibling ? ('#' + pNum) : ('#' + pNum + '-' + (idx + 1));
             item.appendChild(badge);
           }
 
           item.addEventListener('click', function () {
-            // 사이드바 선택 및 활성 사진 갱신
-            selectPhoto(p.id);
-            
-            // 썸네일 활성화 상태 클래스 갱신
+            if (entryObj.isSibling && p.id !== selectedPhotoId) {
+              selectPhoto(p.id);
+            }
             var allThumbs = thumbContainer.querySelectorAll('.floating-thumb-item');
             allThumbs.forEach(function (t) { t.classList.remove('active'); });
             item.classList.add('active');
 
-            // 뷰어 본문 이미지 및 타이틀 갱신
-            var mainImg = getEl('image-modal-src');
-            if (mainImg) {
-              mainImg.src = photoBlobUrls[p.fileName] || '';
-            }
+            ensurePhotoUrl(fName).then(function (u) {
+              var mainImg = getEl('image-modal-src');
+              if (mainImg && u) mainImg.src = u;
+            });
+
             var actNum = '';
-            if (metadata && metadata.texts && p.numTextId) {
-              var txtObj = metadata.texts.find(function (t) { return t.id === p.numTextId; });
-              if (txtObj) actNum = '#' + txtObj.text;
+            if (p.numTextId) {
+              var aTxt = getTextById(p.numTextId);
+              if (aTxt) actNum = '#' + aTxt.text;
             }
             if (!actNum) actNum = '사진';
-            var srcTag = p.sourceFile ? ' [' + p.sourceFile + ']' : '';
-            getEl('floating-window-title').textContent = '사진 원본 보기 (' + actNum + ' - ' + p.fileName + srcTag + ')';
-            
-            // 줌 상태 초기화
+            var sTag = p.sourceFile ? ' [' + p.sourceFile + ']' : '';
+            getEl('floating-window-title').textContent = '사진 원본 보기 (' + actNum + ' - ' + fName + sTag + ')';
             resetZoomState();
-            // 오버레이 사양 갱신
             updateFloatingWindowSpecs();
           });
 
@@ -1156,15 +980,109 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
   }
 
+  // [신규 V02] 사내망(http://) 및 비-크로미움 브라우저용 webkitdirectory 폴백 핸들러 (기존 미정의 ReferenceError 완벽 해결)
+  async function handleFolderFallbackFiles(rawFiles) {
+    if (!rawFiles || rawFiles.length === 0) return;
+    showLoading(true, '선택된 폴더 파일 분류 중...');
+
+    dirHandle = null;
+    clearAllPhotoUrls();
+    photoFileEntries = {};
+    photoBlobs = {};
+    photoBlobUrls = {};
+    metadata = null;
+    dxfData = null;
+    dxfParsedList = [];
+    dxfEntries = [];
+    loadedMetadataFileNames = [];
+    clearOverlays();
+
+    var floatingWin = getEl('floating-image-window');
+    if (floatingWin) floatingWin.style.display = 'none';
+
+    var firstRel = rawFiles[0].webkitRelativePath || '';
+    var folderName = firstRel.indexOf('/') !== -1 ? firstRel.split('/')[0] : '현장조사폴더';
+    projectBaseName = folderName;
+
+    var dxfEntriesTemp = [];
+    var imageEntries = [];
+    var jsonEntries = [];
+
+    rawFiles.forEach(function (f) {
+      // 하위 폴더 깊숙한 임시 파일 제외, 직계 파일 중심 수집
+      var virtualEntry = {
+        name: f.name,
+        kind: 'file',
+        getFile: function () { return Promise.resolve(f); }
+      };
+      var lower = f.name.toLowerCase();
+      if (lower.endsWith('.json')) {
+        jsonEntries.push(virtualEntry);
+      } else if (lower.endsWith('.dxf')) {
+        dxfEntriesTemp.push(virtualEntry);
+      } else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.webp')) {
+        imageEntries.push(virtualEntry);
+      }
+    });
+
+    dxfEntries = dxfEntriesTemp;
+    showLoading(false);
+
+    if (jsonEntries.length === 0) {
+      alert('선택한 폴더 내부에 메타데이터 파일(.json)이 없습니다.');
+      return;
+    }
+
+    if (jsonEntries.length === 1) {
+      await finishFolderLoad([jsonEntries[0]], dxfEntries, imageEntries);
+    } else {
+      globalJsonEntriesTemp = jsonEntries;
+      imageEntriesTempForMerge = imageEntries;
+      showJsonSelectModal(jsonEntries, dxfEntries, imageEntries);
+    }
+  }
+
+  // 좌표계(CRS) 동적 변경 및 도면·마커 즉시 재정렬
+  function applyNewCrsToProject(newCrs, fitViewAfter) {
+    if (!newCrs) return;
+    activeCrsCode = newCrs;
+    if (window.DMAP_CONFIG) window.DMAP_CONFIG.DXF_CRS = newCrs;
+    if (window.DxfToGeoJSON && window.DxfToGeoJSON.setCrs) {
+      window.DxfToGeoJSON.setCrs(newCrs);
+    }
+    var crsSelect = document.getElementById('pc-crs-select');
+    if (crsSelect && crsSelect.value !== newCrs) {
+      crsSelect.value = newCrs;
+    }
+    if (metadata) {
+      metadata.crs = newCrs;
+    }
+    if (dxfParsedList.length > 0 || dxfData) {
+      applyDxfToMap();
+    }
+    if (metadata && metadata.photos && metadata.photos.length > 0) {
+      drawPhotoOverlays();
+    }
+    if (fitViewAfter) {
+      if (dxfBoundsLatLng) {
+        fitDxfToView();
+      } else if (metadata && metadata.photos && metadata.photos.length > 0 && metadata.photos[0].position) {
+        panToPhotoLocation(metadata.photos[0]);
+      }
+    }
+  }
+
   async function handleFolderHandle(handle) {
     showLoading(true, '폴더 내부 파일 스캔 중...');
 
     dirHandle = handle;
     clearAllPhotoUrls();
+    photoFileEntries = {};
     photoBlobs = {};
     photoBlobUrls = {};
     metadata = null;
     dxfData = null;
+    dxfParsedList = [];
     dxfEntries = [];
     loadedMetadataFileNames = [];
     clearOverlays();
@@ -1236,9 +1154,12 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       
       loadedMetadataFileNames = [];
       originalMetadataFileName = metadataEntries[0].name;
-      projectBaseName = dirHandle.name;
+      if (dirHandle && dirHandle.name) {
+        projectBaseName = dirHandle.name;
+      }
 
       var dxfFileList = [];
+      var detectedCrs = null;
 
       // 1. 메타데이터 파싱 및 병합 작업
       for (var fIdx = 0; fIdx < metadataEntries.length; fIdx++) {
@@ -1260,10 +1181,13 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           continue;
         }
 
-        // 관련 DXF 파일 이름 수집 (dxfFile 및 drawingFile 모두 지원)
+        // 관련 DXF 파일 이름 및 저장된 좌표계(crs) 수집
         var dxfTarget = partData.dxfFile || partData.drawingFile || '';
         if (dxfTarget && dxfFileList.indexOf(dxfTarget) === -1) {
           dxfFileList.push(dxfTarget);
+        }
+        if (!detectedCrs && partData.crs && typeof partData.crs === 'string') {
+          detectedCrs = partData.crs;
         }
 
         // 2개 이상 파일 로드 시에만 충돌 방지 고유 접미사 부여 (단일 로드 시에는 ID 보존)
@@ -1340,55 +1264,67 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         }
       }
 
-      // 수집된 DXF 명칭 기록 (dxfFile 및 drawingFile 모두 동기화)
+      // 수집된 DXF 명칭 및 좌표계 기록
       metadata.dxfFile = dxfFileList.join(' & ');
       metadata.drawingFile = metadata.dxfFile;
 
-      // [고도화 추가] 사진 번호에 _가 들어간 참조용 사진(예: 사진 번호가 '10_1')의 속성 및 메모 일괄 자동 정제 (캐드 텍스트 중복 방지)
+      // 좌표계 자동 판별 (JSON 내 crs 우선 -> 없으면 좌표 범위로 UTM-K 자동 감지 -> 현재 선택된 좌표계 유지)
+      if (!detectedCrs && metadata.photos && metadata.photos.length > 0 && metadata.photos[0].position) {
+        var sampleX = metadata.photos[0].position.x;
+        var sampleY = metadata.photos[0].position.y;
+        if (sampleX > 700000 && sampleY > 1300000) {
+          detectedCrs = 'EPSG:5179';
+        }
+      }
+      if (detectedCrs) {
+        activeCrsCode = detectedCrs;
+        if (window.DMAP_CONFIG) window.DMAP_CONFIG.DXF_CRS = detectedCrs;
+        var crsSelectEl = document.getElementById('pc-crs-select');
+        if (crsSelectEl) crsSelectEl.value = detectedCrs;
+      }
+      metadata.crs = activeCrsCode;
+      if (window.DxfToGeoJSON && window.DxfToGeoJSON.setCrs) {
+        window.DxfToGeoJSON.setCrs(activeCrsCode);
+      }
+
+      // 고속 O(1) 색인표 1차 구축
+      rebuildFastIndexes();
+
+      // 사진 번호에 _가 들어간 참조용 사진(예: '10_1')의 중복 제원 자동 정제
       if (metadata && metadata.photos) {
-        var removedTextIds = [];
-        
+        var removedTextIds = new Set();
+
         metadata.photos.forEach(function (p) {
-          // 사진 번호 텍스트 획득
           var numStr = '';
-          if (metadata.texts && p.numTextId) {
-            var numObj = metadata.texts.find(function (t) { return t.id === p.numTextId; });
+          if (p.numTextId) {
+            var numObj = getTextById(p.numTextId);
             if (numObj) numStr = numObj.text;
           }
 
-          // 사진 번호 자체에 언더바 '_'가 들어가 있는 경우만 참조용 사진으로 정밀 판정 (예: '10_1' -> 소독 대상, '10' -> 보존 대상)
           if (numStr && numStr.indexOf('_') !== -1) {
-            // 1. 제거할 제원 텍스트 ID들 수집 (사진 번호인 p.numTextId는 보존하여 캐드 매핑 유지)
-            var ids = p.specTextIds || [];
-            if (ids.length === 0 && p.specTextId) {
-              ids = [p.specTextId];
-            }
+            var ids = p.specTextIds || (p.specTextId ? [p.specTextId] : []);
             ids.forEach(function (id) {
-              if (id) removedTextIds.push(id);
+              if (id) removedTextIds.add(id);
             });
-
-            // 2. 참조 사진의 속성 제원 및 메모 초기화
             p.facilityType = '일반사진';
             p.specTextId = null;
             p.specTextIds = null;
-            p.memo = ''; // 메모도 도면 중복 방지를 위해 빈 문자열로 정제
+            p.memo = '';
           }
         });
 
-        // 3. 수집된 제원 텍스트 객체들만 metadata.texts 목록에서 영구 제거
-        if (removedTextIds.length > 0 && metadata.texts) {
+        if (removedTextIds.size > 0 && metadata.texts) {
           metadata.texts = metadata.texts.filter(function (t) {
-            return removedTextIds.indexOf(t.id) === -1;
+            return !removedTextIds.has(t.id);
           });
-          console.log('참조용 사진 중복 제원 및 메모 텍스트 소독 완료:', removedTextIds.length, '건');
+          rebuildFastIndexes();
         }
 
-        // [추가] 각 사진의 기존 제원 텍스트를 역직렬화하여 facilityType을 실시간으로 초기 셋업해 줌 (빈도 정렬 완벽 복원)
         metadata.photos.forEach(function (p) {
           if (!p.facilityType) {
             var tId = (p.specTextIds && p.specTextIds.length > 0) ? p.specTextIds[0] : p.specTextId;
-            if (tId && metadata.texts) {
-              var tObj = metadata.texts.find(function (t) { return t.id === tId; });
+            if (tId) {
+              var tObj = getTextById(tId);
               if (tObj && tObj.text) {
                 var parseResult = deserializeSpecText(tObj.text, tObj.layer);
                 if (parseResult) {
@@ -1398,86 +1334,49 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
             }
           }
           if (!p.facilityType) {
-            // 제원이 없다면 파일명 자동 감지 시도
-            var autoType = detectFacilityType(p.fileName, p.memo);
-            if (autoType) {
-              p.facilityType = autoType;
-            } else {
-              p.facilityType = '일반사진';
-            }
+            p.facilityType = detectFacilityType(p.fileName, p.memo) || '일반사진';
           }
         });
 
-        // [방안 3] 메타데이터 로드 시점 텍스트-사진 검수 상태 전수 정규화 (부시설물 미검수 시 주황 마커 보장)
         normalizePhotoSpecsEditedState();
       }
 
-      showLoading(true, '사진 이미지 파일 매핑 중...');
-      // 2. 이미지들을 Blob 및 URL로 읽어 매핑
-      var imagePromises = imageEntries.map(async function (entry) {
-        var file = await entry.getFile();
-        photoBlobs[entry.name] = file;
-        photoBlobUrls[entry.name] = URL.createObjectURL(file);
+      // 2. [초고속 지연 로딩] 수백~수천 장 사진을 한꺼번에 읽지 않고 핸들만 등록 (0.01초 완료, RAM 폭증 차단!)
+      imageEntries.forEach(function (entry) {
+        photoFileEntries[entry.name] = entry;
       });
-      await Promise.all(imagePromises);
 
-      // 3. 다중 DXF 자동 로딩 및 병합 렌더링
+      // 3. 다중 DXF 비동기 워커 파싱 및 공간 컬링 렌더링
       var matchedDxfEntries = dxfEntries.filter(function (entry) {
         return dxfFileList.some(function (dxfName) {
           return entry.name.toLowerCase() === dxfName.toLowerCase();
         });
       });
 
-      // 만약 JSON 파일 내의 dxfFile명과 매칭되는 게 없어도 폴더에 DXF 파일이 있다면 그것들을 기본 로드
       if (matchedDxfEntries.length === 0 && dxfEntries.length > 0) {
         matchedDxfEntries = dxfEntries;
       }
 
+      dxfParsedList = [];
       if (matchedDxfEntries.length > 0) {
-        showLoading(true, '도면 DXF 파일 로딩 중...');
-        
-        // 지도 클리어 및 바운드 초기화
-        if (map && window.DxfToGeoJSON) {
-          map.data.forEach(function (feature) { map.data.remove(feature); });
-        }
-        dxfBoundsLatLng = new google.maps.LatLngBounds();
-        var hasAnyDxf = false;
-
+        showLoading(true, '도면 DXF 파일 고속 분석 중...');
         for (var dIdx = 0; dIdx < matchedDxfEntries.length; dIdx++) {
           var dEntry = matchedDxfEntries[dIdx];
           var dxfFile = await dEntry.getFile();
           var dxfText = await dxfFile.text();
-          
           try {
-            var parser = new DxfParser();
-            var dxf = parser.parseSync(dxfText);
-            
-            var C = window.DMAP_CONFIG || {};
-            if (C.DXF_CRS && window.DxfToGeoJSON && window.DxfToGeoJSON.setCrs) {
-              window.DxfToGeoJSON.setCrs(C.DXF_CRS);
+            var parsedDxf = await parseDxfTextAsync(dxfText);
+            if (parsedDxf) {
+              dxfParsedList.push(parsedDxf);
+              dxfData = parsedDxf;
             }
-
-            var geoJson = window.DxfToGeoJSON.dxfToGeoJSON(dxf);
-            if (geoJson.features && geoJson.features.length > 0) {
-              map.data.addGeoJson(geoJson);
-              var partBounds = boundsFromGeoJSON(geoJson);
-              if (partBounds) {
-                dxfBoundsLatLng.union(partBounds);
-                hasAnyDxf = true;
-              }
-            }
-            // [핵심 해결] 폴더 열기 시 로드된 DXF 도면의 블록 및 폴리선 스냅 인덱스를 즉시 빌드!
-            dxfData = dxf;
-            buildSnapIndex(dxf);
           } catch (dxfErr) {
             console.error(dEntry.name + ' DXF 파싱 실패:', dxfErr);
           }
         }
-        
-        if (hasAnyDxf) {
+        applyDxfToMap();
+        if (dxfBoundsLatLng) {
           fitDxfToView();
-        } else {
-          dxfBoundsLatLng = null;
         }
       }
 
@@ -1667,54 +1566,70 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     return nameWithoutExt + '_metadata_수정.json';
   }
 
-  async function saveMetadataToLocalFolder(data) {
-    // [절대 안전망] 데이터가 null이거나 유효하지 않으면 파일 쓰기를 100% 거부하여 파일 손상 방지
-    if (!data || typeof data !== 'object' || !Array.isArray(data.photos) || data.photos.length === 0) {
+  // [비동기 순차 파일 쓰기 대기열] 빠른 연속 편집 시 동시 createWritable 충돌(.crswap 락 오류) 원천 차단
+  var _pcSaveChain = Promise.resolve();
+  var _pendingSavePayload = null;
+
+  function saveMetadataToLocalFolder(data, opts) {
+    var allowEmpty = opts && opts.allowEmptyPhotos === true;
+    if (!data || typeof data !== 'object' || !Array.isArray(data.photos) || (data.photos.length === 0 && !allowEmpty)) {
       console.warn('비정상 또는 빈 메타데이터로 인한 파일 덮어쓰기 방지 작동됨:', data);
-      return false;
+      return Promise.resolve(false);
     }
 
-    if (!dirHandle) {
+    if (_pendingSavePayload) {
+      _pendingSavePayload.data = data;
+      _pendingSavePayload.allowEmpty = _pendingSavePayload.allowEmpty || allowEmpty;
+      return _pendingSavePayload.promise;
+    }
+
+    var state = { data: data, allowEmpty: allowEmpty, promise: null };
+    state.promise = _pcSaveChain.catch(function () {}).then(async function () {
+      var targetData = state.data;
+      _pendingSavePayload = null;
+
+      if (!dirHandle) {
+        try {
+          var lastH = await getLastFolderHandle();
+          if (lastH) dirHandle = lastH;
+        } catch (e) {}
+      }
+      if (!dirHandle) return false;
+
       try {
-        var lastH = await getLastFolderHandle();
-        if (lastH) dirHandle = lastH;
-      } catch (e) {
-        console.warn('저장 전 폴더 핸들 복구 실패:', e);
-      }
-    }
-    if (!dirHandle) return false;
-
-    try {
-      var targetName = getModifiedMetadataFileName();
-      var permissionOpts = { mode: 'readwrite' };
-      
-      // 권한 승인 검사 (필요 시 권한 재요청)
-      if (await dirHandle.queryPermission(permissionOpts) !== 'granted') {
-        if (await dirHandle.requestPermission(permissionOpts) !== 'granted') {
-          throw new Error('폴더 쓰기 권한이 거절되었습니다.');
+        var targetName = getModifiedMetadataFileName();
+        var permissionOpts = { mode: 'readwrite' };
+        if (await dirHandle.queryPermission(permissionOpts) !== 'granted') {
+          if (await dirHandle.requestPermission(permissionOpts) !== 'granted') {
+            throw new Error('폴더 쓰기 권한이 거절되었습니다.');
+          }
         }
+        targetData.crs = activeCrsCode;
+        targetData.lastModified = new Date().toISOString();
+        var fileHandle = await dirHandle.getFileHandle(targetName, { create: true });
+        var writable = await fileHandle.createWritable();
+        await writable.write(JSON.stringify(targetData, null, 2));
+        await writable.close();
+        return true;
+      } catch (err) {
+        console.error('로컬 폴더 내 저장 에러:', err);
+        return false;
       }
+    });
 
-      var fileHandle = await dirHandle.getFileHandle(targetName, { create: true });
-      var writable = await fileHandle.createWritable();
-      await writable.write(JSON.stringify(data, null, 2));
-      await writable.close();
-      console.log('폴더 내 자동 실시간 저장 성공:', targetName);
-      return true;
-    } catch (err) {
-      console.error('로컬 폴더 내 저장 에러:', err);
-      return false;
-    }
+    _pendingSavePayload = state;
+    _pcSaveChain = state.promise;
+    return state.promise;
   }
 
-  // 개별 DXF 업로드 처리
+  // 개별 DXF 업로드 처리 (비동기 워커 지원)
   function handleDxfUpload(file) {
-    showLoading(true, 'DXF 도면 파싱 중...');
+    showLoading(true, 'DXF 도면 고속 분석 중...');
     file.text().then(function (text) {
       return parseDxfString(text, file.name);
     }).then(function () {
       showLoading(false);
-      alert('DXF 도면이 성공적으로 로드되었습니다.');
+      showUndoToast('📐 [' + file.name + '] 도면이 로드되었습니다.', '#34d399');
     }).catch(function (err) {
       showLoading(false);
       console.error(err);
@@ -1723,18 +1638,13 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   }
 
   // DXF 텍스트 분석 및 지도 반영
-  function parseDxfString(text, fileName) {
-    if (typeof DxfParser === 'undefined') {
-      throw new Error('dxf-parser 라이브러리가 로드되지 않았습니다.');
-    }
-    
-    var parser = new DxfParser();
-    var dxf = parser.parseSync(text);
+  async function parseDxfString(text, fileName) {
+    var dxf = await parseDxfTextAsync(text);
     dxfData = dxf;
-    
-    var C = window.DMAP_CONFIG || {};
-    if (C.DXF_CRS && window.DxfToGeoJSON && window.DxfToGeoJSON.setCrs) {
-      window.DxfToGeoJSON.setCrs(C.DXF_CRS);
+    dxfParsedList = [dxf];
+
+    if (activeCrsCode && window.DxfToGeoJSON && window.DxfToGeoJSON.setCrs) {
+      window.DxfToGeoJSON.setCrs(activeCrsCode);
     }
 
     applyDxfToMap();
@@ -1742,24 +1652,47 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   }
 
   function applyDxfToMap() {
-    if (!map || !dxfData || !window.DxfToGeoJSON) return;
+    if (!map || !window.DxfToGeoJSON) return;
+    var targetDxfs = (dxfParsedList && dxfParsedList.length > 0) ? dxfParsedList : (dxfData ? [dxfData] : []);
+    if (targetDxfs.length === 0) return;
+
     try {
       map.data.forEach(function (feature) { map.data.remove(feature); });
-      
-      var geoJson = window.DxfToGeoJSON.dxfToGeoJSON(dxfData);
-      if (geoJson.features && geoJson.features.length > 0) {
-        try {
-          map.data.addGeoJson(geoJson);
-        } catch (geoErr) {
-          console.warn('map-editor GeoJSON 일괄 주입 오류, 개별 주입:', geoErr);
-          (geoJson.features || []).forEach(function (f) {
-            try { map.data.addGeoJson({ type: 'FeatureCollection', features: [f] }); } catch (ign) {}
-          });
-        }
-        dxfBoundsLatLng = boundsFromGeoJSON(geoJson);
+      renderedDxfFeatureMap.clear();
+
+      if (activeCrsCode && window.DxfToGeoJSON.setCrs) {
+        window.DxfToGeoJSON.setCrs(activeCrsCode);
       }
-      // [신규] DXF 도면 로드 완료 즉시 블록 삽입점 및 폴리선 스냅 인덱스 자동 빌드
-      buildSnapIndex(dxfData);
+
+      var combinedFeatures = [];
+      var combinedBounds = new google.maps.LatLngBounds();
+      var hasAny = false;
+
+      for (var i = 0; i < targetDxfs.length; i++) {
+        var geoJson = window.DxfToGeoJSON.dxfToGeoJSON(targetDxfs[i]);
+        if (geoJson && geoJson.features && geoJson.features.length > 0) {
+          for (var k = 0; k < geoJson.features.length; k++) {
+            combinedFeatures.push(geoJson.features[k]);
+          }
+          var partBounds = boundsFromGeoJSON(geoJson);
+          if (partBounds) {
+            combinedBounds.union(partBounds);
+            hasAny = true;
+          }
+        }
+      }
+
+      dxfBoundsLatLng = hasAny ? combinedBounds : null;
+      buildDxfViewportIndex(combinedFeatures);
+
+      if (!isDxfCullingEnabled && combinedFeatures.length > 0) {
+        map.data.addGeoJson({ type: 'FeatureCollection', features: combinedFeatures });
+      } else if (isDxfCullingEnabled) {
+        updateViewportDxfCulling();
+      }
+
+      // 다중 DXF 스냅 인덱스 통합 구축
+      buildSnapIndex(targetDxfs);
     } catch (err) {
       console.error('map-editor applyDxfToMap 오류:', err);
     }
@@ -1816,17 +1749,44 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
   function drawPhotoOverlays() {
     unspiderfy();
+    collapseSpiderfy();
+    hideMiniOverlapPopover();
     clearOverlays();
     if (!map || !metadata || !metadata.photos) return;
 
-    // [방안 3 핵심] 오버레이 마커 렌더링 직전 전체 검수 상태 정규화 동기화
+    rebuildFastIndexes();
     normalizePhotoSpecsEditedState();
 
-    // [방안 1: 100% 순수 독립 마커]
-    // 묶음, 숨김, threshold 그룹핑 완전 제거! 모든 사진을 1:1로 각각의 원래 위치에 독립 렌더링!
+    // [초고속 O(N) 공간 버킷 중첩 감지] 0.5m 이내 동일 위치(기둥/경계석) 사진 그룹핑 복원
+    var bucketSize = 0.5;
+    var spatialBuckets = {};
     metadata.photos.forEach(function (p) {
       if (!p.position) return;
-      var overlay = new PhotoSpecOverlay(p, map);
+      var bx = Math.floor(p.position.x / bucketSize);
+      var by = Math.floor(p.position.y / bucketSize);
+      var key = bx + '_' + by;
+      if (!spatialBuckets[key]) spatialBuckets[key] = [];
+      spatialBuckets[key].push(p);
+    });
+
+    metadata.photos.forEach(function (p) {
+      if (!p.position) return;
+      var bx = Math.floor(p.position.x / bucketSize);
+      var by = Math.floor(p.position.y / bucketSize);
+      var nearPhotos = [];
+      for (var dx = -1; dx <= 1; dx++) {
+        for (var dy = -1; dy <= 1; dy++) {
+          var arr = spatialBuckets[(bx + dx) + '_' + (by + dy)];
+          if (!arr) continue;
+          for (var k = 0; k < arr.length; k++) {
+            var other = arr[k];
+            if (Math.hypot(p.position.x - other.position.x, p.position.y - other.position.y) <= bucketSize) {
+              nearPhotos.push(other);
+            }
+          }
+        }
+      }
+      var overlay = new PhotoSpecOverlay(p, map, nearPhotos);
       overlays.push(overlay);
     });
 
@@ -1954,16 +1914,15 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
   }
 
-  function PhotoSpecOverlay(photo, map) {
+  function PhotoSpecOverlay(photo, map, overlapGroup) {
     this.photo = photo;
     this.map = map;
     this.div = null;
     this.labelPanel = null;
-    this.isMultiple = false;
-    this.overlaps = [photo];
+    this.overlaps = (overlapGroup && overlapGroup.length > 0) ? overlapGroup : [photo];
+    this.isMultiple = this.overlaps.length > 1;
 
-    var posY = photo.position.y < 0 ? -photo.position.y : photo.position.y;
-    var lngLat = window.DxfToGeoJSON.dxfToLngLat(photo.position.x, posY);
+    var lngLat = window.DxfToGeoJSON.dxfToLngLat(photo.position.x, photo.position.y);
     if (lngLat) {
       this.position = new google.maps.LatLng(lngLat[1], lngLat[0]);
     } else {
@@ -1973,13 +1932,10 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     if (typeof this.setMap === 'function') {
       this.setMap(map);
     } else {
-      console.warn('PhotoSpecOverlay: setMap 함수가 아직 활성화되지 않았습니다. 상속 처리를 대기합니다.');
       var self = this;
       setTimeout(function() {
         if (typeof self.setMap === 'function') {
           self.setMap(map);
-        } else {
-          console.error('PhotoSpecOverlay: setMap 바인딩 실패.');
         }
       }, 100);
     }
@@ -2018,7 +1974,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         if (metadata && metadata.texts) {
           var ids = photo.specTextIds || (photo.specTextId ? [photo.specTextId] : []);
           for (var i = 0; i < ids.length; i++) {
-            var candidate = metadata.texts.find(function (x) { return x.id === ids[i]; });
+            var candidate = getTextById(ids[i]);
             if (candidate && candidate.text === rawText) {
               tObj = candidate;
               break;
@@ -2034,7 +1990,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         ids = [photo.specTextId];
       }
       ids.forEach(function (id) {
-        var tObj = metadata.texts.find(function (t) { return t.id === id; });
+        var tObj = getTextById(id);
         if (tObj && tObj.text) {
           var isDone = isTextSpecEdited(tObj, photo);
           textItems.push({ text: tObj.text, isEdited: isDone });
@@ -2077,10 +2033,10 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       return false;
     }
 
-    // 사진에 속한 모든 제원 텍스트를 조사하여 하나라도 미검수이면 무조건 false
+    // 사진에 속한 모든 제원 텍스트를 O(1) 색인표로 조사하여 하나라도 미검수이면 false
     for (var i = 0; i < textIds.length; i++) {
       var tId = textIds[i];
-      var tObj = metadata.texts.find(function (x) { return x.id === tId; });
+      var tObj = getTextById(tId);
       if (!tObj || !isTextSpecEdited(tObj, photo)) {
         return false;
       }
@@ -2140,8 +2096,8 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     var numStr = '';
-    if (metadata && metadata.texts && this.photo.numTextId) {
-      var txtObj = metadata.texts.find(function (t) { return t.id === self.photo.numTextId; });
+    if (this.photo.numTextId) {
+      var txtObj = getTextById(this.photo.numTextId);
       if (txtObj) numStr = '#' + txtObj.text;
     }
     if (!numStr) numStr = '사진';
@@ -2154,8 +2110,15 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     var thumbEl = document.createElement('div');
     thumbEl.className = 'photo-overlay-thumb';
     var imgEl = document.createElement('img');
-    imgEl.src = photoBlobUrls[this.photo.fileName] || '';
+    imgEl.loading = 'lazy';
     imgEl.alt = numStr;
+    if (!isLabelShow && !isMarkerMode && this.photo.fileName) {
+      if (photoBlobUrls[this.photo.fileName]) {
+        imgEl.src = photoBlobUrls[this.photo.fileName];
+      } else {
+        ensurePhotoUrl(this.photo.fileName).then(function (u) { if (u) imgEl.src = u; });
+      }
+    }
     thumbEl.appendChild(imgEl);
     div.appendChild(thumbEl);
 
@@ -2207,16 +2170,23 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       if (self.isClusterRepresentation && map && map.getZoom() <= 18) {
         map.setZoom(19);
         if (self.photo.position) {
-          var repY = self.photo.position.y < 0 ? -self.photo.position.y : self.photo.position.y;
-          var repLngLat = window.DxfToGeoJSON.dxfToLngLat(self.photo.position.x, repY);
+          var repLngLat = window.DxfToGeoJSON.dxfToLngLat(self.photo.position.x, self.photo.position.y);
           if (repLngLat) map.panTo(new google.maps.LatLng(repLngLat[1], repLngLat[0]));
         }
         return;
       }
 
-      // [방안 1: 원클릭 즉시 선택] 클릭한 그 마커의 사진을 0.1초 만에 즉시 선택
+      // 2. 동일 위치(0.5m 이내)에 여러 사진이 포개진 경우 미니 선택 팝업 + 형제 슬라이더 연동!
+      if (self.isMultiple && self.overlaps && self.overlaps.length > 1 && !self.isSpiderfied) {
+        selectPhoto(self.photo.id);
+        showMiniOverlapPopover(e.clientX, e.clientY, self);
+        openPhotoViewerWithSiblings(self.photo, self.overlaps);
+        return;
+      }
+
+      // 3. 단일 마커 클릭 즉시 선택 및 뷰어 표시
       selectPhoto(self.photo.id);
-      openPhotoViewerWithSiblings(self.photo, [self.photo]);
+      openPhotoViewerWithSiblings(self.photo, self.overlaps || [self.photo]);
     });
 
     // [고도화 추가] 도면 영역 사진 더블클릭 시 기본 최대화(지도 꽉 차게)로 뷰어 띄우기 (겹침 대응)
@@ -2258,12 +2228,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     this.div.style.display = 'block';
-    
-    var dxfX = this.photo.position.x;
-    // 지능형 Y좌표 판별: 음수(과거 브라우저 좌표)일 때만 양수로 반전, 이미 양수(최신 정좌표)면 그대로 유지
-    var dxfY = this.photo.position.y < 0 ? -this.photo.position.y : this.photo.position.y;
-    
-    var lngLat = window.DxfToGeoJSON.dxfToLngLat(dxfX, dxfY);
+    var lngLat = window.DxfToGeoJSON.dxfToLngLat(this.photo.position.x, this.photo.position.y);
     if (!lngLat) return;
 
     var latLng = new google.maps.LatLng(lngLat[1], lngLat[0]);
@@ -2424,68 +2389,50 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         }
 
         // 고배율 확대(줌 19 이상) 시 (일반 도면 모드):
-        // [사용자 핵심 요구사항 100% 반영: 탭 구분 없는 통일 규칙]
-        // 1) 한 시설물의 모든 제원 텍스트가 검수 완료(isAllSaved === true)된 경우: 깔끔한 파란색 원 마커 표시!
-        // 2) 제원 텍스트가 하나라도 미검수(isAllSaved === false)인 경우: 말풍선(라벨 카드) 상시 노출!
+        if (isLabelShow && o.isMultiple && o.photo !== o.overlaps[0]) {
+          o.div.style.display = 'none';
+          return;
+        }
         o.div.style.display = 'block';
-        if (isAllSaved) {
+
+        // 1) 마커 점 모드(마커: 켬)가 활성화된 경우: 전체를 점 마커로 깔끔히 통일 표시
+        if (isMarkerMode) {
           o.div.classList.add('marker-dot-mode');
           o.div.classList.remove('text-only-mode');
           o.div.style.transform = 'translate(-50%, -50%)';
           o.div.style.marginTop = '0px';
-          if (o.labelPanel) {
-            o.labelPanel.style.display = 'none';
-          }
+          if (o.labelPanel) o.labelPanel.style.display = 'none';
           return;
-        } else {
-          // 미검수 시설물: 말풍선(라벨 카드) 표시
-          o.div.classList.remove('marker-dot-mode', 'inspect-marker-mode');
-          if (isLabelShow) {
+        }
+
+        // 2) 텍스트 표시 모드(텍스트: 켬): 검수완료는 파란 점, 미검수는 말풍선 카드 노출
+        if (isLabelShow) {
+          if (isAllSaved) {
+            o.div.classList.add('marker-dot-mode');
+            o.div.classList.remove('text-only-mode');
+            o.div.style.transform = 'translate(-50%, -50%)';
+            o.div.style.marginTop = '0px';
+            if (o.labelPanel) o.labelPanel.style.display = 'none';
+          } else {
+            o.div.classList.remove('marker-dot-mode', 'inspect-marker-mode');
             o.div.classList.add('text-only-mode');
             o.div.style.transform = 'translate(-50%, -50%)';
             o.div.style.marginTop = '0px';
-            if (o.labelPanel) {
-              o.labelPanel.style.display = 'block';
-            }
+            if (o.labelPanel) o.labelPanel.style.display = 'block';
           }
           return;
         }
 
-        // [방안 3 추가] 텍스트 모드이고 중첩 마커인데 대표가 아닌 경우 강제 숨김
-        if (isLabelShow && o.isMultiple && o.photo !== o.overlaps[0]) {
-          o.div.style.display = 'none';
-          return;
-        } else {
-          // 텍스트 모드가 꺼졌거나 대표 마커인 경우 복원 (저배율 클러스터링이 아닐 때만)
-          if (!(curZoomNormal <= 18 && !o.isClusterRepresentation)) {
-            o.div.style.display = 'block';
-          }
-        }
-        
-        // 1. 클러스터 그룹 마커 모드 적용 (줌레벨 18 이하)
-        if (curZoomNormal <= 18 && o.isClusterRepresentation) {
-          o.div.classList.add('cluster-mode');
-          o.div.setAttribute('data-count', o.clusterCount);
-          o.div.style.transform = 'translate(-50%, -50%)';
-          o.div.style.marginTop = '0px';
-          return;
-        }
-
-        // 2. 텍스트 단독 모드 적용
-        if (isLabelShow) {
-          o.div.classList.add('text-only-mode');
-          o.div.style.transform = 'translate(-50%, -50%)';
-          o.div.style.marginTop = '0px';
-        } else {
-          // 3. 일반 마커 및 카드 모드 적용
-          if (isMarkerMode) {
-            o.div.classList.add('marker-dot-mode');
-            o.div.style.transform = 'translate(-50%, -50%)';
-            o.div.style.marginTop = '0px';
-          } else {
-            o.div.style.transform = 'translate(-50%, -100%)';
-            o.div.style.marginTop = '-10px';
-          }
+        // 3) 썸네일 사진 카드 모드(텍스트: 끔 & 마커: 끔): 실제 사진 썸네일 지연 로드 후 표시
+        o.div.classList.remove('marker-dot-mode', 'text-only-mode');
+        o.div.style.transform = 'translate(-50%, -100%)';
+        o.div.style.marginTop = '-10px';
+        if (o.labelPanel) o.labelPanel.style.display = 'none';
+        var cardImg = o.div.querySelector('.photo-overlay-thumb img');
+        if (cardImg && !cardImg.getAttribute('src') && o.photo.fileName) {
+          ensurePhotoUrl(o.photo.fileName).then(function (u) {
+            if (u && cardImg) cardImg.src = u;
+          });
         }
       }
     });
@@ -3188,29 +3135,55 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   // -------------------------------------------------------------
   // [5] 속성 편집 및 다중 속성 카드 비즈니스 로직
   // -------------------------------------------------------------
-  function selectPhoto(photoId, skipTableScroll) {
+  function selectPhoto(photoId, skipTableScroll, skipUnsavedCheck) {
     if (!metadata || !metadata.photos) return;
-    
-    // 수동 저장 규칙: 다른 사진 클릭 시 임시 작성 내용은 자동 폐기
+
+    // [미저장 수정사항 보호] 제원 편집 탭에서 수정 중 저장하지 않고 다른 사진을 눌렀을 때 안내
+    if (!skipUnsavedCheck && isEditFormDirty && selectedPhotoId && selectedPhotoId !== photoId) {
+      var editTabEl = document.getElementById('tab-edit-content');
+      if (editTabEl && editTabEl.style.display !== 'none') {
+        var saveBeforeMove = confirm(
+          '현재 사진의 수정 중인 제원/메모가 아직 저장되지 않았습니다.\n\n' +
+          '• [확인] : 방금 수정한 내용을 저장한 뒤 다음 사진으로 이동합니다.\n' +
+          '• [취소] : 저장하지 않고 이동합니다.'
+        );
+        clearEditFormDirty();
+        if (saveBeforeMove) {
+          saveCurrentPhoto({ keepOpen: true }).then(function () {
+            selectPhoto(photoId, skipTableScroll, true);
+          });
+          return;
+        }
+      }
+    }
+    clearEditFormDirty();
+
     selectedPhotoId = photoId;
-    var p = metadata.photos.find(function (x) { return x.id === photoId; });
+    var p = getPhotoById(photoId);
     if (!p) return;
 
-    // 플로팅 창이 활성화되어 열려 있다면, 원본 이미지 소스 및 제목도 일관되게 업데이트하여 흐름을 끊지 않음
     var floatingWin = getEl('floating-image-window');
     if (floatingWin && floatingWin.style.display === 'flex') {
       var actNumStr = '';
-      if (metadata && metadata.texts && p.numTextId) {
-        var nObj = metadata.texts.find(function (t) { return t.id === p.numTextId; });
+      if (p.numTextId) {
+        var nObj = getTextById(p.numTextId);
         if (nObj && nObj.text) actNumStr = '#' + nObj.text;
       }
       if (!actNumStr) actNumStr = '사진';
       var srcTag = p.sourceFile ? ' [' + p.sourceFile + ']' : '';
-      getEl('image-modal-src').src = photoBlobUrls[p.fileName] || '';
       getEl('floating-window-title').textContent = '사진 원본 보기 (' + actNumStr + ' - ' + p.fileName + srcTag + ')';
+      if (photoBlobUrls[p.fileName]) {
+        getEl('image-modal-src').src = photoBlobUrls[p.fileName];
+      } else if (p.fileName) {
+        getEl('image-modal-src').src = '';
+        ensurePhotoUrl(p.fileName).then(function (u) {
+          if (u && selectedPhotoId === p.id) getEl('image-modal-src').src = u;
+        });
+      } else {
+        getEl('image-modal-src').src = '';
+      }
     }
 
-    // 맵 마커 하이라이트 전환
     var cards = document.querySelectorAll('.photo-overlay-card');
     cards.forEach(function (c) {
       if (c.getAttribute('data-photo-id') === photoId) {
@@ -3220,8 +3193,6 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       }
     });
 
-    // 시설물 검수 목록이 열려 있으면 해당 카드 또는 테이블 행 하이라이트
-    // [방안 1 핵심] 사용자가 검색결과표 안에서 셀을 클릭한 경우 표 스크롤을 100% 절대 건드리지 않음!
     var inspectContainer = document.getElementById('inspect-items-container');
     if (inspectContainer) {
       var isInteractingWithGrid = skipTableScroll || (document.activeElement && document.activeElement.closest('.inspect-grid-wrapper, .inspect-grid-table'));
@@ -3233,7 +3204,6 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         var targetPhotoId = c.getAttribute('data-photo-id') || (inputInTr && inputInTr.getAttribute('data-photo-id'));
         if (targetPhotoId === photoId) {
           c.classList.add('active');
-          // 표 내부 조작이 아니고(예: 지도 마커 클릭 시), 첫 번째 일치 행만 스크롤
           if (!isInteractingWithGrid && !scrolledFirst) {
             scrolledFirst = true;
             c.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -3244,74 +3214,42 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       });
     }
 
-    /* 더블클릭 오동작(더블클릭 전에 지도가 도망치는 버그) 해결을 위해 단일 클릭 시 자동 맵이동 제거
-    if (p.position) {
-      var posY = p.position.y < 0 ? -p.position.y : p.position.y;
-      var lngLat = window.DxfToGeoJSON.dxfToLngLat(p.position.x, posY);
-      if (lngLat && map) {
-        map.panTo(new google.maps.LatLng(lngLat[1], lngLat[0]));
-        // [고도화 추가] 사진 개별 선택 시 지도를 줌 레벨 22배율로 정밀 확대
-        map.setZoom(22);
-      }
-    }
-    */
-
     var numStr = (p.isTextOnly || !p.fileName) ? '글자 마커' : '사진';
-    if (metadata.texts && p.numTextId) {
-      var numObj = metadata.texts.find(function (t) { return t.id === p.numTextId; });
+    if (p.numTextId) {
+      var numObj = getTextById(p.numTextId);
       if (numObj && numObj.text) numStr = '사진 #' + numObj.text;
     }
-    
+
     document.getElementById('sidebar-photo-title').textContent = numStr;
-    
     var fileBadge = document.getElementById('sidebar-photo-filename');
     var srcInfo = p.sourceFile ? ' · ' + p.sourceFile : '';
-    fileBadge.textContent = '(' + p.fileName + srcInfo + ')';
-    
+    fileBadge.textContent = '(' + (p.fileName || '사진없음') + srcInfo + ')';
+
     var idx = metadata.photos.indexOf(p) + 1;
     document.getElementById('sidebar-photo-index').textContent = idx + ' / ' + metadata.photos.length;
 
     document.getElementById('preview-photo-number').textContent = numStr;
-    document.getElementById('preview-img').src = photoBlobUrls[p.fileName] || '';
-    getEl('photo-memo').value = (p.memo && !isAutoGeneratedMemo(p.memo)) ? p.memo : '';
-
-    // 다중 사진 썸네일 컨테이너 렌더링
-    var thumbContainer = document.getElementById('sidebar-thumbnails');
-    if (thumbContainer) {
-      thumbContainer.innerHTML = '';
-      
-      // 동일 위치 사진들 수집
-      var samePosPhotos = metadata.photos.filter(function (x) {
-        return x.position && p.position && 
-               Math.hypot(x.position.x - p.position.x, x.position.y - p.position.y) < 0.5;
-      });
-
-      // 동일 위치 사진이 2장 이상일 때 썸네일 노출
-      if (samePosPhotos.length > 1) {
-        samePosPhotos.forEach(function (sp, sIdx) {
-          var thumbDiv = document.createElement('div');
-          // 현재 선택된 사진이면 active 표시
-          thumbDiv.className = 'photo-thumb-item' + (sp.id === p.id ? ' active' : '');
-          
-          var thumbImg = document.createElement('img');
-          thumbImg.src = photoBlobUrls[sp.fileName] || '';
-          thumbDiv.appendChild(thumbImg);
-          
-          var indexLabel = document.createElement('span');
-          indexLabel.className = 'thumb-index';
-          indexLabel.textContent = String(sIdx + 1);
-          thumbDiv.appendChild(indexLabel);
-          
-          // 썸네일 클릭 시 해당 사진 선택 및 풀스크린 뷰어 열기 연동
-          thumbDiv.addEventListener('click', function () {
-            selectPhoto(sp.id);
-            openImageViewer(samePosPhotos, sIdx);
-          });
-          
-          thumbContainer.appendChild(thumbDiv);
+    var prevImgEl = document.getElementById('preview-img');
+    if (prevImgEl) {
+      if (photoBlobUrls[p.fileName]) {
+        prevImgEl.src = photoBlobUrls[p.fileName];
+      } else if (p.fileName) {
+        prevImgEl.src = '';
+        ensurePhotoUrl(p.fileName).then(function (u) {
+          if (u && selectedPhotoId === p.id) prevImgEl.src = u;
         });
+      } else {
+        prevImgEl.src = '';
       }
     }
+    getEl('photo-memo').value = (p.memo && !isAutoGeneratedMemo(p.memo)) ? p.memo : '';
+
+    var detailPanelEl = document.getElementById('detail-panel');
+    var welcomePanelEl = document.getElementById('welcome-panel');
+    var actionsEl = document.getElementById('sidebar-actions');
+    if (detailPanelEl) detailPanelEl.style.display = 'block';
+    if (welcomePanelEl) welcomePanelEl.style.display = 'none';
+    if (actionsEl) actionsEl.style.display = 'flex';
 
     var cardsContainer = document.getElementById('attribute-cards-container');
     cardsContainer.innerHTML = '';
@@ -3322,21 +3260,20 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     textIds.forEach(function (tId) {
-      if (!metadata.texts) return;
-      var textObj = metadata.texts.find(function (t) { return t.id === tId; });
+      var textObj = getTextById(tId);
       if (!textObj) return;
 
       var parseResult = deserializeSpecText(textObj.text, textObj.layer);
       if (parseResult) {
-        // [현장 데이터 최우선] textObj에 현장 저장된 specValues가 존재하면 최우선 적용, 없으면 역파서 결과 적용
-        var rawCardVals = (textObj.specValues && Object.keys(textObj.specValues).length > 0) ? textObj.specValues : parseResult.values;
+        // 검수 표(Grid)에서 수정된 경우(_gridSyncedValues) 또는 text 역파싱 결과를 최신 동기화하여 과거 값 회귀 버그 원천 차단!
+        var useParsed = textObj._preferParsedText === true || !textObj.specValues || Object.keys(textObj.specValues).length === 0;
+        var rawCardVals = useParsed ? parseResult.values : textObj.specValues;
         var cardVals = normalizeFacilityValues(parseResult.facilityType, rawCardVals, textObj.text);
         renderAttributeCard(cardsContainer, parseResult.facilityType, cardVals, tId, parseResult.isSub);
       }
     });
 
     if (cardsContainer.children.length === 0) {
-      // 사진 객체 자체에 facilityType이 정의되어 있고 일반사진이 아닌 경우, 최우선적으로 해당 카드 복원!
       if (p.facilityType && p.facilityType !== '일반사진') {
         renderAttributeCard(cardsContainer, p.facilityType, null);
         if (p.additionalTypes && Array.isArray(p.additionalTypes)) {
@@ -3353,8 +3290,6 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         }
       }
     } else if (p.facilityType && p.facilityType !== '일반사진' && p.facilityType !== '속성 미입력') {
-      // [과거/연계 데이터 완벽 보정] 사진의 주시설물(p.facilityType)이 유효한데
-      // 렌더링된 카드 중 주시설물 카드가 없고 부시설물들만 존재하는 경우, 맨 앞에 주시설물 카드 자동 보충 복원!
       var hasMainCard = false;
       for (var ci = 0; ci < cardsContainer.children.length; ci++) {
         var cEl = cardsContainer.children[ci];
@@ -3372,10 +3307,9 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       }
     }
 
-    // 사진 전환 시, 이전 선택되었던 마커와 새로 선택된 마커의 지도 상 겉모양을 지연 없이 즉시 동기화
+    clearEditFormDirty();
     updateMarkerModeOnMap();
     updateLabelsOnMap();
-    // 사진 뷰어 내 제원 오버레이 갱신
     updateFloatingWindowSpecs();
   }
 
@@ -3440,452 +3374,20 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     });
   }
 
-  // [방안 3] 과거 메타데이터(엑셀 순서 변경 전) 자동 감지 및 신규 필드 규격 정규화 함수
+  // [V02 범용화] 수동 하드코딩 분기를 완전히 걷어내고 공통 엑셀 범용 엔진(FacilitySpecEngine)으로 100% 일원화!
   function normalizeFacilityValues(fType, rawVals, textStr) {
-    if (!rawVals || typeof rawVals !== 'object') return {};
-    var vals = Object.assign({}, rawVals);
-
-    // 1. 레거시 생략 문자열('--', '삭제', '제외', '미표기', '없음', '선택', '직접입력')을 빈칸('')으로 표준화
-    // ※ '기타'는 실제 데이터이므로 절대 지우지 않고 온전히 보존!
-    for (var k in vals) {
-      var v = String(vals[k] || '').trim();
-      if (v === '--' || v === '삭제' || v === '제외' || v === '미표기' || v === '없음' || v === '선택' || v === '직접입력' || v === '입력생략' || v === '옵션생략') {
-        vals[k] = '';
-      } else {
-        vals[k] = v;
-      }
+    if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.normalizeValues === 'function') {
+      return window.FacilitySpecEngine.normalizeValues(fType, rawVals, FACILITY_CONFIG);
     }
-
-    var isNumberLike = function (s) {
-      if (!s) return false;
-      return /^\d+(\.\d+)?$/.test(String(s).trim());
-    };
-    var isSupportLike = function (s) {
-      if (!s) return false;
-      var str = String(s).trim();
-      return /단주|복주|부착|현수|측주|전주|신호|가로등주|L형|F형|지주/.test(str);
-    };
-    var isSignSpecLike = function (s) {
-      if (!s) return false;
-      var str = String(s).trim();
-      return /%%C|삼각|오각|팔각|역삼각|\*|^\d+\.\d+\*\d+/.test(str);
-    };
-
-    // 2. 엑셀 순서 변경 전 데이터 자동 감지 및 새 순서 매핑
-    if (fType === '기타표지') {
-      // 구 엑셀 순서: f_1=높이(숫자), f_2=지주 -> 신 엑셀 순서: f_1=지주, f_2=높이
-      if (isNumberLike(vals['f_1']) && (isSupportLike(vals['f_2']) || (!isNumberLike(vals['f_2']) && vals['f_2'] !== ''))) {
-        var oldH = vals['f_1'];
-        var oldSupp = vals['f_2'];
-        vals['f_1'] = oldSupp;
-        vals['f_2'] = oldH;
-      }
-    } else if (fType === '도로반사경') {
-      // 구 엑셀 순서: f_1=높이, f_2=제원, f_3=지주형식 -> 신 엑셀 순서: f_1=지주형식, f_2=높이, f_3=제원
-      if (isNumberLike(vals['f_1']) && (isSupportLike(vals['f_3']) || (!isNumberLike(vals['f_3']) && vals['f_3'] !== ''))) {
-        var oldH = vals['f_1'];
-        var oldSpec = vals['f_2'];
-        var oldSupp = vals['f_3'];
-        vals['f_1'] = oldSupp;
-        vals['f_2'] = oldH;
-        vals['f_3'] = oldSpec;
-      }
-    } else if (fType === '지시표지' || fType === '규제표지' || fType === '주의표지' || fType === '보조표지' || fType === '사설표지' || fType === '기타표지') {
-      // [방안 3 신구 양방향 호환]
-      // 신규 엑셀 규격: f_1=지주, f_2=높이, f_3=제원
-      // 1) 레거시 순서 (f_1=높이, f_2=지주, f_3=제원) 감지
-      if (isNumberLike(vals['f_1']) && (isSupportLike(vals['f_2']) || (!isNumberLike(vals['f_2']) && vals['f_2'] !== ''))) {
-        var legacyH = vals['f_1'];
-        var legacySupp = vals['f_2'];
-        var legacySpec = vals['f_3'];
-        vals['f_1'] = legacySupp;
-        vals['f_2'] = legacyH;
-        vals['f_3'] = legacySpec;
-      }
-      // 2) 직전 버전 순서 (f_1=지주, f_2=제원, f_3=높이) 감지 -> f_2와 f_3 맞바꿈
-      else if ((isSignSpecLike(vals['f_2']) || (!isNumberLike(vals['f_2']) && vals['f_2'] !== '')) && isNumberLike(vals['f_3'])) {
-        var prevSpec = vals['f_2'];
-        var prevH = vals['f_3'];
-        vals['f_2'] = prevH;
-        vals['f_3'] = prevSpec;
-      }
-    }
-
-    return vals;
+    return rawVals || {};
   }
 
-  // 제원 역직렬화 (지능형 쌍둥이 접두어 분별 및 56개 전 시설물 스마트 매퍼)
-  function deserializeSpecText(text, layerName) {
+  function deserializeSpecText(text, layerName, explicitFacilityType) {
     if (!text) return null;
-    var parts = text.split('/');
-    var rawPrefix = (parts[0] || '').trim();
-    
-    // 1. 부속시설물(+) 여부 판별 및 순수 접두어 분리
-    var isSub = false;
-    var prefix = rawPrefix;
-    if (prefix.startsWith('+')) {
-      isSub = true;
-      prefix = prefix.substring(1).trim();
+    if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.deserialize === 'function') {
+      return window.FacilitySpecEngine.deserialize(text, layerName, FACILITY_CONFIG, explicitFacilityType);
     }
-
-    var fType = null;
-
-    // 2. 쌍둥이 접두어 지능형 자동 판별 (신호등, 가로등, 보안등 3대 그룹 완벽 분기)
-    if (prefix === '차신') {
-      var textStr = text;
-      // 텍스트 내에 '보신'이 포함되어 있거나 parts 길이가 5개 이상이면 통합형 '신호등'
-      if (textStr.indexOf('보신') !== -1 || parts.length >= 5) {
-        fType = '신호등';
-      } else {
-        fType = '신호등(차신)';
-      }
-    } else if (prefix === '보신') {
-      fType = '신호등(보신)';
-    } else if (prefix === '가등') {
-      if (isSub) {
-        fType = '가로등(부착)';
-      } else if (text.indexOf('보안등') !== -1 || parts.length >= 8) {
-        fType = '가로등(보안등)';
-      } else {
-        fType = '가로등';
-      }
-    } else if (prefix === '보등') {
-      if (isSub) {
-        fType = '보안등(부착)';
-      } else {
-        fType = '보안등';
-      }
-    }
-
-    // 3. 축약어 및 동의어 매핑 사전
-    if (!fType) {
-      var aliasMap = {
-        '도경': '도로경계석',
-        '경계석': '도로경계석',
-        '보조': '보조표지',
-        '사설': '사설표지',
-        '지시': '지시표지',
-        '규제': '규제표지',
-        '주의': '주의표지',
-        '기타': '기타표지',
-        '방음': '소음방지책',
-        '중분': '중앙분리대',
-        '볼': '볼라드',
-        '과방': '과속방지턱',
-        '차진': '차량진입',
-        '턱': '턱낮춤',
-        '반사경': '도로반사경',
-        '승강(버스)': '버스정류장',
-        '차량방호': '차량방호시설',
-        '낙석방지': '낙석방지시설',
-        '무단횡단방지': '무단횡단방지시설',
-        '미끄럼방지': '미끄럼방지시설'
-      };
-
-      if (aliasMap[prefix]) {
-        fType = aliasMap[prefix];
-      } else if (FACILITY_CONFIG[prefix]) {
-        fType = prefix;
-      } else {
-        for (var key in FACILITY_CONFIG) {
-          var cfg = FACILITY_CONFIG[key];
-          if (cfg) {
-            if (cfg.prefix && cfg.prefix === prefix) {
-              fType = key;
-              break;
-            }
-            if (cfg.title && cfg.title === prefix) {
-              fType = key;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    // 4. 레이어명 기반 안전 매칭
-    if (!fType && layerName) {
-      var cleanLayer = layerName.replace(/_T$/i, '').trim();
-      if (FACILITY_CONFIG[cleanLayer]) {
-        fType = cleanLayer;
-      } else {
-        for (var lKey in FACILITY_CONFIG) {
-          var lCfg = FACILITY_CONFIG[lKey];
-          if (lCfg && lCfg.layer === layerName) {
-            fType = lKey;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!fType) return null;
-    var config = FACILITY_CONFIG[fType];
-    if (!config) return null;
-
-    var values = {};
-    
-    // 특수 구조 시설물 처리 (석축, 과속방지턱, 배수암거 등)
-    if (fType === '석축') {
-      if (parts[0] !== '석축' || parts.length === 4) {
-        values['f_1'] = parts[0] || '석축';
-        values['f_2'] = parts[1] || '';
-        values['f_3'] = parts[2] || '';
-        values['f_4'] = parts[3] || '';
-      } else {
-        values['f_1'] = parts[1] || '석축';
-        values['f_2'] = parts[2] || '';
-        values['f_3'] = parts[3] || '';
-        values['f_4'] = parts[4] || '';
-      }
-    } else if (fType === '과속방지턱') {
-      if (parts[0] !== '과속방지턱' || parts.length === 3) {
-        values['f_1'] = parts[0] || '--';
-        values['f_2'] = parts[1] || '';
-        values['f_3'] = parts[2] || '';
-      } else {
-        values['f_1'] = parts[1] || '--';
-        values['f_2'] = parts[2] || '';
-        values['f_3'] = parts[3] || '';
-      }
-    } else if (fType === '가로등(보안등)') {
-      // [현장 가로등 복합 제원 전용 지능형 역파서 - 주시설물 1개 카드 완벽 복원 (방안 C 및 구형 호환)]
-      var pList = parts.slice(1); // 접두어('가등') 제외
-      var secIdx = -1;
-      pList.forEach(function (p, i) {
-        if (p.indexOf('보안등') !== -1) secIdx = i;
-      });
-
-      // 초기화
-      config.fields.forEach(function (f) { values[f.id] = ''; });
-      values['f_7'] = '+보안등'; // 기본값
-
-      if (secIdx !== -1) {
-        // [방안 C 형식]: 가등 / [종류] / [재질] / 형태 / 광원 / 높이 / 암길이 / +보안등 / 부착형태 / 부착광원 / [사진]
-        var beforeSec = pList.slice(0, secIdx);
-        var afterSec = pList.slice(secIdx + 1);
-
-        values['f_7'] = pList[secIdx]; // '+보안등'
-
-        // 보안등 이후: 부착등 형태, 광원, 사진
-        if (afterSec.length > 0) values['f_8'] = afterSec[0]; // 부착 형태
-        if (afterSec.length > 1) values['f_9'] = afterSec[1]; // 부착 광원
-        if (afterSec.length > 2 && afterSec[2] === '사진') values['f_10'] = '사진';
-
-        // 보안등 이전: 끝에서부터 암길이, 높이 역추적
-        if (beforeSec.length >= 2 && !isNaN(parseFloat(beforeSec[beforeSec.length - 1]))) {
-          var armVal = beforeSec.pop();
-          values['f_6'] = (armVal.startsWith('/') ? armVal : '/' + armVal);
-          if (beforeSec.length >= 1 && !isNaN(parseFloat(beforeSec[beforeSec.length - 1]))) {
-            values['f_5'] = beforeSec.pop(); // 높이
-          }
-        }
-
-        // 남은 항목 중 광원, 본체 형태, 재질, 종류 매핑
-        var knownLights = ['LED', '고압나트륨', '메탈', '삼파장'];
-        if (beforeSec.length >= 1) {
-          var lastItem = beforeSec[beforeSec.length - 1];
-          if (knownLights.indexOf(lastItem) !== -1 || beforeSec.length >= 2) {
-            values['f_4'] = beforeSec.pop(); // 광원
-          }
-        }
-        if (beforeSec.length >= 1) values['f_3'] = beforeSec.pop(); // 본체 형태
-        if (beforeSec.length >= 1) values['f_2'] = beforeSec.pop(); // 재질
-        if (beforeSec.length >= 1) values['f_1'] = beforeSec.pop(); // 종류
-      } else if (pList.length >= 5) {
-        // [구형 현장 형식 호환]: 가등 / 형태1 / 광원1 / 형태2 / 광원2 / 높이 / 암길이 / 사진
-        values['f_1'] = '';
-        values['f_2'] = '';
-        values['f_3'] = pList[0] || '가오스형';
-        values['f_4'] = pList[1] || 'LED';
-        values['f_5'] = pList[4] || '10.0';
-        var rawArm = pList[5] || '1.7';
-        values['f_6'] = (rawArm.startsWith('/') ? rawArm : '/' + rawArm);
-        values['f_7'] = '+보안등';
-        values['f_8'] = pList[2] || '가오스형';
-        values['f_9'] = pList[3] || 'LED';
-        values['f_10'] = pList[6] || '사진';
-      } else {
-        // 필드 기본 순서 매핑
-        config.fields.forEach(function (f, idx) {
-          if (pList[idx] !== undefined) values[f.id] = pList[idx];
-        });
-      }
-    } else if (config.joinFormat) {
-      if (fType === '배수암거') {
-        var dim = parts[1] || '';
-        var dimParts = dim.split('*');
-        values['f_1'] = dimParts[0] || '';
-        values['f_2'] = dimParts[1] || '';
-        values['f_3'] = parts[2] || '';
-        values['f_4'] = parts[3] || '';
-        values['f_5'] = parts[4] || '';
-      } else if (fType === '측구') {
-        values['f_1'] = parts[1] || '';
-        var dim = parts[2] || '';
-        var dimParts = dim.split('*');
-        values['f_2'] = dimParts[0] || '';
-        values['f_3'] = dimParts[1] || '';
-      } else if (fType === '통로박스') {
-        var dim = parts[1] || '';
-        var dimParts = dim.split('*');
-        values['f_1'] = dimParts[0] || '';
-        values['f_2'] = dimParts[1] || '';
-        values['f_3'] = parts[2] || '';
-        values['f_4'] = parts[3] || '';
-      } else if (fType === '교량') {
-        values['f_1'] = parts[1] || '';
-        values['f_2'] = parts[2] || '';
-        var dim = parts[3] || '';
-        var dimParts = dim.split('*');
-        values['f_3'] = dimParts[0] || '';
-        values['f_4'] = dimParts[1] || '';
-      }
-    } else if (fType === '지시표지' || fType === '규제표지' || fType === '주의표지' || fType === '보조표지' || fType === '사설표지' || fType === '기타표지') {
-        // [방안 3 신구 양방향 스마트 파서]
-        // 신형 순서: 지시/단주/높이/제원/내용/양면/사진
-        // 구형 순서: 지시/단주/제원/높이/내용/양면/사진
-        // 부속(+) 순서: +지시/높이/제원/... 또는 +지시/제원/높이/...
-        var pList = parts.slice(1); // 접두어 제외
-
-        // 초기화
-        config.fields.forEach(function (f) { values[f.id] = ''; });
-
-        if (!isSub) {
-          if (pList.length > 0) {
-            values['f_1'] = pList.shift(); // 주시설물은 첫 번째가 지주
-          }
-        }
-
-        var isSignSpec = function (s) {
-          if (!s) return false;
-          var str = String(s).trim();
-          return /%%C|삼각|오각|팔각|역삼각|\*|^\d+\.\d+\*\d+/.test(str);
-        };
-        var isNum = function (s) {
-          if (!s) return false;
-          return /^\d+(\.\d+)?$/.test(String(s).trim());
-        };
-
-        // 남은 pList에서 높이(f_2)와 제원(f_3) 지능형 판별
-        if (pList.length >= 2) {
-          var itemA = pList[0];
-          var itemB = pList[1];
-
-          if (isSignSpec(itemA) && isNum(itemB)) {
-            // 구형 순서: [제원, 높이] -> 신형 규격 매핑: f_2=높이, f_3=제원
-            values['f_2'] = itemB;
-            values['f_3'] = itemA;
-            pList.splice(0, 2);
-          } else if (isNum(itemA) && isSignSpec(itemB)) {
-            // 신형 순서: [높이, 제원] -> 신형 규격 매핑: f_2=높이, f_3=제원
-            values['f_2'] = itemA;
-            values['f_3'] = itemB;
-            pList.splice(0, 2);
-          } else if (isSignSpec(itemA)) {
-            // itemA는 제원이고 itemB는 숫자가 아님 (예: 내용 등) -> 높이 생략된 경우
-            values['f_3'] = itemA;
-            pList.shift();
-          } else if (isNum(itemA)) {
-            // itemA는 높이이고 itemB는 제원이 아님 (예: 내용 등) -> 제원 생략된 경우
-            values['f_2'] = itemA;
-            pList.shift();
-          } else {
-            // 일반 순차 매핑
-            values['f_2'] = pList.shift();
-            values['f_3'] = pList.shift();
-          }
-        } else if (pList.length === 1) {
-          var singleItem = pList[0];
-          if (isNum(singleItem)) {
-            values['f_2'] = pList.shift();
-          } else if (isSignSpec(singleItem)) {
-            values['f_3'] = pList.shift();
-          } else {
-            // 숫자도 제원도 아니면 내용(f_4)일 수 있음
-            values['f_4'] = pList.shift();
-          }
-        }
-
-        // [방안 A] 남은 항목 지능형 값 매핑: f_4(내용), f_5(양면유무), f_6(사진)
-        // 단순 shift() 순서 꺼내기를 방지하여, 생략된 항목이 있어도 사진과 양면유무가 100% 제자리로 복원됨
-        while (pList.length > 0) {
-          var item = pList.shift();
-          if (!item) continue;
-          var trimmed = String(item).trim();
-
-          // 1. 사진 필드 완전 일치 판별
-          if (trimmed === '사진' || trimmed === '입력생략') {
-            values['f_6'] = trimmed;
-          }
-          // 2. 양면유무 필드 완전 일치 판별
-          else if (trimmed === '양면' || trimmed === '단면') {
-            values['f_5'] = trimmed;
-          }
-          // 3. 그 외는 내용 필드에 할당 (만약 이미 내용이 있다면 슬래시로 안전하게 보존)
-          else {
-            if (!values['f_4']) {
-              values['f_4'] = trimmed;
-            } else {
-              values['f_4'] += '/' + trimmed;
-            }
-          }
-        }
-
-        // 기본값 안전망: 주시설물일 때 사진 기본값 보장 및 양면유무 기본값 보장
-        if (!isSub) {
-          if (!values['f_6']) values['f_6'] = '사진';
-        }
-        if (!values['f_5']) {
-          values['f_5'] = (fType === '기타표지') ? '단면' : '양면';
-        }
-      } else if (config.fields) {
-      // 56개 전 시설물 스마트 옵션 매퍼 (모든 필드 빈칸 기본화)
-      var pIdx = 1; // parts[0]은 접두어
-      var targetFields = config.fields.filter(function (f) {
-        if (isSub && (f.isSupport || f.isPhoto || /지주|사진/.test(f.label))) {
-          return false;
-        }
-        return true;
-      });
-
-      // 생략된 필드가 기본값으로 리셋되지 않도록 기본적으로 빈칸('')으로 설정
-      targetFields.forEach(function (f) {
-        values[f.id] = '';
-      });
-
-      targetFields.forEach(function (field, fIdx) {
-        if (pIdx >= parts.length) return;
-        var curPart = parts[pIdx];
-
-        var matchesField = false;
-        if (field.options && field.options.length > 0) {
-          matchesField = (field.options.indexOf(curPart) !== -1);
-        } else {
-          matchesField = true;
-        }
-
-        // 현재 part가 이 필드 선택지에 없고 뒤쪽 필드와 맞는다면 이 필드는 생략된 것으로 간주
-        if (!matchesField) {
-          var laterFieldMatches = false;
-          for (var k = fIdx + 1; k < targetFields.length; k++) {
-            var laterF = targetFields[k];
-            if (laterF.options && laterF.options.indexOf(curPart) !== -1) {
-              laterFieldMatches = true;
-              break;
-            }
-          }
-          if (laterFieldMatches) {
-            return;
-          }
-        }
-
-        values[field.id] = curPart;
-        pIdx++;
-      });
-    }
-
-    return { facilityType: fType, values: normalizeFacilityValues(fType, values), isSub: isSub };
+    return null;
   }
 
   function detectFacilityType(fileName, memo) {
@@ -4505,6 +4007,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           }
         });
       }
+      markEditFormDirty();
       updateFloatingWindowSpecs(); // 실시간 오버레이 동기화
     });
 
@@ -4514,24 +4017,21 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     tokenRow.appendChild(actionsWrap);
 
     card.appendChild(tokenRow);
-
-    // 하단 중복 초록색 전개 박스는 생성하지 않음 (사진창의 실시간 제원문자로 충분)
-
     container.appendChild(card);
     updateSpecPreview(card, config);
   }
 
+  // [V02 범용화] 수동 분기문 완전 제거 -> 공통 엑셀 범용 조립기(FacilitySpecEngine.serialize)로 일원화!
   function buildSpecString(card, config) {
     var type = card.getAttribute('data-facility-type');
     var fields = card.querySelectorAll('[data-field-id]');
     var values = {};
-    
+
     fields.forEach(function (f) {
       var fVal = f.value ? f.value.trim() : '';
       values[f.getAttribute('data-field-id')] = fVal;
     });
 
-    // 부속시설물 여부 확인
     var isSub = false;
     if (card.getAttribute('data-is-sub') === 'true') {
       isSub = true;
@@ -4545,111 +4045,17 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       }
     }
 
-    // 접두어 결정 (부속시설물일 경우 + 자동 첨부)
-    var prefixWord = (config.prefix !== undefined && config.prefix !== '') ? config.prefix : type;
-    if (isSub && prefixWord) {
-      if (!prefixWord.startsWith('+')) {
-        prefixWord = '+' + prefixWord;
-      }
-    }
-
-    var resultParts = [];
-    if (prefixWord) {
-      resultParts.push(prefixWord);
-    }
-
-    // [부시설물 가로등 규격: +가등/형태/광원]
-    if (isSub && (type === '가로등' || type === '가로등(보안등)' || type === '가로등(부착)')) {
-      var pWord = prefixWord || '+가등';
-      if (!pWord.startsWith('+')) pWord = '+' + pWord;
-      var subParts = [pWord];
-      var fTypeVal = values['f_3'] || values['f_1'] || '';
-      var fLightVal = values['f_4'] || values['f_2'] || '';
-      if (fTypeVal && fTypeVal !== '--' && fTypeVal !== '입력생략' && fTypeVal !== '선택' && fTypeVal !== '삭제' && fTypeVal !== '제외') subParts.push(fTypeVal);
-      if (fLightVal && fLightVal !== '--' && fLightVal !== '입력생략' && fLightVal !== '선택' && fLightVal !== '삭제' && fLightVal !== '제외') subParts.push(fLightVal);
-      return subParts.join('/');
-    }
-
-    // [주시설물 가로등(보안등) 방안 C 순서 전개]
-    // 규격: 가등 / 종류 / 재질 / 형태 / 광원 / 높이 / 암길이 / +보안등 / 부착형태 / 부착광원 / 사진
-    // 예: 가등/원형/철재/가오스형/LED/10.0/1.7/+보안등/가오스형/LED/사진 (한 줄로 표기)
-    if (type === '가로등(보안등)') {
-      var partsList = [prefixWord || '가등'];
-      
-      // 1. 종류, 재질 (f_1, f_2)
-      ['f_1', 'f_2'].forEach(function(fid) {
-        var v = values[fid] ? String(values[fid]).trim() : '';
-        if (v && v !== '--' && v !== '입력생략' && v !== '선택' && v !== '삭제' && v !== '제외') partsList.push(v);
+    if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.serialize === 'function') {
+      return window.FacilitySpecEngine.serialize(type, values, {
+        config: config || FACILITY_CONFIG[type],
+        isSub: isSub,
+        configMap: FACILITY_CONFIG
       });
-      
-      // 2. 가로등 본체 형태, 광원 (f_3, f_4)
-      ['f_3', 'f_4'].forEach(function(fid) {
-        var v = values[fid] ? String(values[fid]).trim() : '';
-        if (v && v !== '--' && v !== '입력생략' && v !== '선택' && v !== '삭제' && v !== '제외') partsList.push(v);
-      });
-
-      // 3. 높이, 암길이 (f_5, f_6)
-      var vH = values['f_5'] ? String(values['f_5']).trim() : '';
-      if (vH && vH !== '--' && vH !== '입력생략' && vH !== '선택' && vH !== '삭제' && vH !== '제외') partsList.push(vH);
-
-      var vArm = values['f_6'] ? String(values['f_6']).trim() : '';
-      if (vArm && vArm !== '--' && vArm !== '입력생략' && vArm !== '선택' && vArm !== '삭제' && vArm !== '제외') {
-        partsList.push(vArm.replace(/^\/+/, '')); // 이중 슬래시 방지 (/1.7 -> 1.7)
-      }
-
-      // 4. 보안등유무 (+보안등) (f_7)
-      var vSec = values['f_7'] ? String(values['f_7']).trim() : '';
-      if (vSec && vSec !== '--' && vSec !== '입력생략' && vSec !== '선택' && vSec !== '삭제' && vSec !== '제외' && vSec !== '없음') {
-        partsList.push(vSec);
-      }
-
-      // 5. 부착 보안등 형태, 광원 (f_8, f_9)
-      ['f_8', 'f_9'].forEach(function(fid) {
-        var v = values[fid] ? String(values[fid]).trim() : '';
-        if (v && v !== '--' && v !== '입력생략' && v !== '선택' && v !== '삭제' && v !== '제외') partsList.push(v);
-      });
-
-      // 6. 사진 (f_10)
-      if (!isSub) {
-        var vPhoto = values['f_10'] ? String(values['f_10']).trim() : '';
-        if (vPhoto === '사진' || vPhoto === '입력') partsList.push('사진');
-      }
-
-      return partsList.join('/');
     }
 
-    if (config.fields && config.fields.length > 0) {
-      config.fields.forEach(function (f) {
-        if (f.id === 'name') return;
-
-        // 부속시설물일 경우 지주 및 사진 항목 생략
-        if (isSub && (f.isSupport || f.isPhoto || /지주|사진/.test(f.label))) {
-          return;
-        }
-
-        var val = values[f.id];
-        if (val === undefined || val === null) return;
-        val = String(val).trim();
-
-        // [사용자 요구사항] 공란/빈칸('') 또는 '입력생략' 시 도면 조립에서 완전히 생략!
-        // 레거시 기호('--', '삭제', '제외', '미표기', '없음', '선택')도 빈칸 취급하여 생략하되, '기타'는 실제 데이터이므로 생략하지 않고 전개!
-        if (val === '' || val === '입력생략' || val === '삭제' || val === '제외' || val === '미표기' || val === '없음' || val === '--' || val === '선택') {
-          return;
-        }
-
-        // 암길이 필드 등에서 선행 슬래시(/)가 join('/')과 중복되어 // 가 되는 현상 방지
-        if (f.label === '암길이' || f.id === 'f_6') {
-          val = val.replace(/^\/+/, '');
-        }
-
-        // 사진 필드는 '사진' 그대로 전개
-        resultParts.push(val);
-      });
-    } else {
-      return prefixWord || type;
-    }
-
-    return resultParts.join('/');
+    var prefixWord = (config && config.prefix !== undefined && config.prefix !== '') ? config.prefix : type;
+    if (isSub && prefixWord && !prefixWord.startsWith('+')) prefixWord = '+' + prefixWord;
+    return prefixWord || type;
   }
 
   // 사진 뷰어 플로팅 창 내부 속성 텍스트 오버레이 실시간 업데이트 함수
@@ -4813,27 +4219,41 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   function buildSpecTextFromRow(row, customParts, customFacilityName) {
     if (!row) return '';
     var facName = customFacilityName || row.facilityType;
-    var prefix = row.prefix;
-    if (!prefix || customFacilityName) {
-      var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[facName] : null;
-      var basePref = (cfg && cfg.prefix) ? cfg.prefix : facName;
-      prefix = row.isSub ? ('+' + basePref) : basePref;
-    } else {
-      if (row.isSub && !prefix.startsWith('+')) {
-        prefix = '+' + prefix;
-      }
+    var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[facName] : null;
+    var partsToUse = customParts || row.specParts || [];
+
+    // 엑셀 설정(cfg.fields)과 1:1 정렬된 행인 경우 범용 직렬화 엔진으로 정확히 조립
+    if (row.alignedByConfig && cfg && Array.isArray(cfg.fields) && cfg.fields.length > 0 && window.FacilitySpecEngine) {
+      var valMap = {};
+      cfg.fields.forEach(function (f, fIdx) {
+        var rawCell = partsToUse[fIdx];
+        if (rawCell === '-' && row.isSub && window.FacilitySpecEngine.isSubSkippedField(f)) {
+          valMap[f.id] = '';
+        } else {
+          valMap[f.id] = rawCell != null ? String(rawCell).trim() : '';
+        }
+      });
+      return window.FacilitySpecEngine.serialize(facName, valMap, {
+        config: cfg,
+        isSub: !!row.isSub,
+        configMap: FACILITY_CONFIG
+      });
     }
 
-    var partsToUse = customParts || row.specParts || [];
+    var prefix = row.prefix;
+    if (!prefix || customFacilityName) {
+      var basePref = (cfg && cfg.prefix) ? cfg.prefix : facName;
+      prefix = row.isSub ? ('+' + basePref) : basePref;
+    } else if (row.isSub && !prefix.startsWith('+')) {
+      prefix = '+' + prefix;
+    }
+
     var validParts = [prefix];
     for (var i = 0; i < partsToUse.length; i++) {
       var pVal = partsToUse[i];
       if (pVal !== undefined && pVal !== null && pVal !== '') {
-        // [부속 표지판 열 맞춤용 '-' 생략 규칙]
-        if (row.insertedSubDash && i === 0 && pVal === '-') {
-          continue;
-        }
-        validParts.push(pVal);
+        if (row.insertedSubDash && i === 0 && pVal === '-') continue;
+        validParts.push(String(pVal).replace(/^\/+/, ''));
       }
     }
     return validParts.join('/');
@@ -5038,11 +4458,15 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       }
 
       metadata.texts.push(specTextObj);
+      textByIdMap.set(textId, specTextObj);
       newTextIds.push(textId);
       if (index > 0) {
         addTypes.push(type);
       }
     });
+
+    clearEditFormDirty();
+    rebuildFastIndexes();
 
     if (newTextIds.length > 0) {
       p.facilityType = cards[0].getAttribute('data-facility-type');
@@ -5158,7 +4582,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   // -------------------------------------------------------------
   // [7] 수정된 데이터 ZIP 패키징 내보내기
   // -------------------------------------------------------------
-  function exportModifiedZip() {
+  async function exportModifiedZip() {
     if (!metadata) {
       alert('내보낼 데이터가 없습니다.');
       return;
@@ -5166,17 +4590,27 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
     showLoading(true, '최종 작업 결과물 ZIP 압축 중...');
 
-    var zip = new JSZip();
-    metadata.lastModified = new Date().toISOString();
-    
-    var metaBlob = new Blob([JSON.stringify(metadata, null, 2)], { type: 'application/json' });
-    zip.file(getModifiedMetadataFileName(), metaBlob);
+    try {
+      var zip = new JSZip();
+      metadata.crs = activeCrsCode;
+      metadata.lastModified = new Date().toISOString();
 
-    for (var filename in photoBlobs) {
-      zip.file(filename, photoBlobs[filename]);
-    }
+      var metaBlob = new Blob([JSON.stringify(metadata, null, 2)], { type: 'application/json' });
+      zip.file(getModifiedMetadataFileName(), metaBlob);
 
-    zip.generateAsync({ type: 'blob' }).then(function (content) {
+      // 지연 로딩 상태인 사진 핸들들도 빠짐없이 ZIP에 수록
+      var allNames = new Set(Object.keys(photoBlobs).concat(Object.keys(photoFileEntries)));
+      for (const fname of allNames) {
+        var fBlob = photoBlobs[fname];
+        if (!fBlob && photoFileEntries[fname]) {
+          try { fBlob = await photoFileEntries[fname].getFile(); } catch (fe) {}
+        }
+        if (fBlob) {
+          zip.file(fname, fBlob);
+        }
+      }
+
+      var content = await zip.generateAsync({ type: 'blob' });
       showLoading(false);
       var exportFilename = projectBaseName + '_수정_export.zip';
       var url = URL.createObjectURL(content);
@@ -5186,14 +4620,14 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      
-      alert('수정완료 패키지(ZIP) 내보내기가 완료되었습니다.');
-    }).catch(function (err) {
+      setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+
+      showUndoToast('📦 수정완료 패키지(ZIP) 내보내기가 완료되었습니다!', '#34d399');
+    } catch (err) {
       showLoading(false);
       console.error(err);
       alert('압축 파일 생성 실패: ' + err.message);
-    });
+    }
   }
 
   // -------------------------------------------------------------
@@ -5775,38 +5209,39 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       metadata.photos = data.photos;
       metadata.texts = data.texts;
 
-      // 1. 텍스트-사진 검수 상태 정규화
+      // 1. 색인표 재구축 및 텍스트-사진 검수 상태 정규화
+      rebuildFastIndexes();
       normalizePhotoSpecsEditedState();
 
-      // 2. 도면 마커 및 레이블 갱신
-      var curZoom = map ? map.getZoom() : 18;
-      if (curZoom <= 18) {
-        recalculateClusters();
-      } else {
-        restoreIndividualMarkers();
-      }
-      updateMarkerModeOnMap();
-      updateLabelsOnMap();
-      overlays.forEach(function (o) { o.draw(); });
+      // 2. 도면 마커 전체 재동기화 (삭제/추가된 마커까지 완벽 복원)
+      drawPhotoOverlays();
 
       // 3. 검수 표 및 상태 카운트 갱신
-      renderInspectList();
+      renderInspectList({ keepFilters: true });
       updateInspectFacilityOptions();
       updateInspectStatusCounts();
 
-      // 4. 현재 선택된 사진 패널/플로팅 창 갱신
+      // 4. 현재 선택된 사진 우측 제원 편집 패널 완벽 재바인딩 (기존 미정의 populateDetailPanel 버그 해결!)
       if (selectedPhotoId) {
-        updateFloatingWindowSpecs(selectedPhotoId);
-        var currentP = metadata.photos.find(function (p) { return p.id === selectedPhotoId; });
-        if (currentP && typeof populateDetailPanel === 'function') {
-          populateDetailPanel(currentP);
+        var currentP = getPhotoById(selectedPhotoId);
+        if (currentP) {
+          selectPhoto(selectedPhotoId, true, true);
+        } else if (metadata.photos && metadata.photos.length > 0) {
+          selectPhoto(metadata.photos[0].id, true, true);
+        } else {
+          selectedPhotoId = null;
+          clearEditFormDirty();
+          var dp = document.getElementById('detail-panel');
+          var wp = document.getElementById('welcome-panel');
+          if (dp) dp.style.display = 'none';
+          if (wp) wp.style.display = 'block';
         }
       }
 
-      // 5. 로컬 폴더 파일 자동 저장
+      // 5. 로컬 폴더 파일 자동 저장 (빈 사진 배열 복원도 허용)
       if (typeof saveMetadataToLocalFolder === 'function') {
         try {
-          await saveMetadataToLocalFolder(metadata);
+          await saveMetadataToLocalFolder(metadata, { allowEmptyPhotos: true });
         } catch (err) {
           console.warn('Undo 복원 자동 저장 실패:', err);
         }
@@ -6267,27 +5702,72 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
   }
 
-  /** DOM 기반 그리드 필터링: 테이블 전체를 재생성하지 않고 행들만 display 토글 (한글 자모 분리 완벽 방지) */
+  /** 데이터 모델 기반 초고속 열별 필터링: thead(입력창 포커스·한글 조합)는 100% 보존하고,
+   *  150줄 제한 없이 전체 행(table._allRows)을 전수 필터링하여 151번째 이후 행 누락 버그 원천 해결! */
   function applyGridDomFilter(targetTable) {
     if (!targetTable) return;
-    var rows = targetTable.querySelectorAll('tbody tr');
-    var visibleCount = 0;
-    rows.forEach(function (tr) {
-      var isVisible = true;
-      for (var colKey in inspectGridFilters) {
-        var filterVal = (inspectGridFilters[colKey] || '').trim().toLowerCase();
-        if (!filterVal) continue;
-        var cell = tr.querySelector('[data-col-key="' + colKey + '"]');
-        var text = cell ? (cell.getAttribute('data-cell-value') || cell.textContent || '').trim().toLowerCase() : '';
-        if (text.indexOf(filterVal) === -1) {
-          isVisible = false;
-          break;
+    var allRows = targetTable._allRows;
+    var colDefs = targetTable._colDefs;
+    var tbody = targetTable.querySelector('tbody');
+
+    if (!allRows || !colDefs || !tbody) {
+      var rows = targetTable.querySelectorAll('tbody tr');
+      var visibleCount = 0;
+      rows.forEach(function (tr) {
+        var isVisible = true;
+        for (var colKey in inspectGridFilters) {
+          var filterVal = (inspectGridFilters[colKey] || '').trim().toLowerCase();
+          if (!filterVal) continue;
+          var cell = tr.querySelector('[data-col-key="' + colKey + '"]');
+          var text = cell ? (cell.getAttribute('data-cell-value') || cell.textContent || '').trim().toLowerCase() : '';
+          if (text.indexOf(filterVal) === -1) {
+            isVisible = false;
+            break;
+          }
         }
+        tr.style.display = isVisible ? '' : 'none';
+        if (isVisible) visibleCount++;
+      });
+      updateInspectSearchCountBadge(visibleCount, rows.length);
+      return;
+    }
+
+    var filtered = allRows.filter(function (r) {
+      for (var colKey in inspectGridFilters) {
+        var fKeyword = (inspectGridFilters[colKey] || '').trim().toLowerCase();
+        if (!fKeyword) continue;
+        var cellVal = '';
+        if (colKey === 'num') cellVal = (r.numStr || '').toLowerCase();
+        else if (colKey === 'memo') cellVal = (r.memo || '').toLowerCase();
+        else if (colKey === 'gubun') cellVal = (r.gubun || '').toLowerCase();
+        else if (colKey === 'facility') cellVal = (r.facilityType || '').toLowerCase();
+        else if (colKey.indexOf('part_') === 0) {
+          var pIdx = parseInt(colKey.replace('part_', ''), 10);
+          cellVal = ((r.specParts && r.specParts[pIdx]) || '').toLowerCase();
+        }
+        if (cellVal.indexOf(fKeyword) === -1) return false;
       }
-      tr.style.display = isVisible ? '' : 'none';
-      if (isVisible) visibleCount++;
+      return true;
     });
-    updateInspectSearchCountBadge(visibleCount, rows.length);
+
+    targetTable._displayRows = filtered;
+    tbody.innerHTML = '';
+    var CHUNK = 150;
+    var rCount = 0;
+    function loadNextFilteredChunk() {
+      if (rCount >= filtered.length) return false;
+      var slice = filtered.slice(rCount, rCount + CHUNK);
+      var frag = document.createDocumentFragment();
+      slice.forEach(function (row) {
+        frag.appendChild(createGridRowElement(row, colDefs, targetTable));
+      });
+      tbody.appendChild(frag);
+      rCount += slice.length;
+      return true;
+    }
+    loadNextFilteredChunk();
+    targetTable._loadMoreRows = loadNextFilteredChunk;
+    updateInspectSearchCountBadge(filtered.length, allRows.length);
   }
 
   /** 검색창 내부 우측의 검색 건수 스마트 배지 갱신 (방안 1) */
@@ -6509,32 +5989,32 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
         targetTexts.forEach(function (txtObj) {
           var raw = txtObj.text || '';
-          var parsed = deserializeSpecText(raw, txtObj.layer);
+          var parsed = deserializeSpecText(raw, txtObj.layer, txtObj.facilityType);
           var parts = raw.split('/');
           var rawPrefix = (parts[0] || '').trim();
           var isSub = rawPrefix.startsWith('+') || (parsed && parsed.isSub === true) || (txtObj !== linkedTexts[0]);
-          var fType = (parsed && parsed.facilityType) || p.facilityType || '시설물';
+          var fType = (parsed && parsed.facilityType) || txtObj.facilityType || p.facilityType || '시설물';
+          var cfgForRow = FACILITY_CONFIG[fType] || null;
           var specParts = parts.slice(1);
-
-          // [부속 표지판 열 정렬 보정]
-          // 부속 표지판(+규제, +주의, +지시, +보조, +기타 등)은 도면상 지주가 생략되어 [높이, 규격, 내용] 3칸 구조임.
-          // 표지판 표준 열([지주, 높이, 규격, 내용] 4칸)과 일치시키기 위해 지주 자리에 '-'를 삽입하여
-          // [내용] 칸(예: 최고속도제한)이 규격 칸으로 밀리지 않고 제자리에 오도록 스마트 4칸 정렬!
-          var isSignType = fType && (fType.includes('표지') || fType === '규제표지' || fType === '주의표지' || fType === '지시표지' || fType === '보조표지' || fType === '기타표지');
+          var alignedByConfig = false;
           var insertedSubDash = false;
-          if (isSub && isSignType && specParts.length === 3) {
-            specParts = ['-', specParts[0], specParts[1], specParts[2]];
-            insertedSubDash = true;
+
+          // [V02 열 밀림 완벽 해결] 엑셀 설정(cfgForRow.fields)이 존재하면 중간 생략 항목이 있어도 각 필드 고유 열에 1:1 정렬!
+          if (cfgForRow && Array.isArray(cfgForRow.fields) && cfgForRow.fields.length > 0 && window.FacilitySpecEngine) {
+            specParts = window.FacilitySpecEngine.toOrderedFieldCells(txtObj, fType, isSub, FACILITY_CONFIG);
+            alignedByConfig = true;
+            if (isSub) {
+              cfgForRow.fields.forEach(function (fld, fIdx) {
+                if (window.FacilitySpecEngine.isSubSkippedField(fld) && !specParts[fIdx]) {
+                  specParts[fIdx] = '-';
+                }
+              });
+            }
           }
 
-          // 이 행의 시설물 자체가 '가로등'인지 여부
           var isCurrentRowStreetlight = fType.includes('가로등') || raw.startsWith('가로등') || raw.startsWith('+가로등');
-
-          // [사용자 요구사항] 가로등이 달린 시설물(가로등 자체를 제외한 시설물)이면 주황색 표시 대상!
           var hasStreetlightAttached = photoHasStreetlight && !isCurrentRowStreetlight;
 
-          // [사용자 요구] 검색한 텍스트가 부시설물이면 구분열에 '주시설물+' 로 표시!
-          // 단독이면 '주'
           var gubunStr = '주';
           if (isSub) {
             var mainFacName = p.facilityType;
@@ -6550,8 +6030,8 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           }
 
           var photoMemo = (p.memo && !isAutoGeneratedMemo(p.memo)) ? String(p.memo).trim() : '';
-
           var isRowEdited = txtObj ? isTextSpecEdited(txtObj, p) : (p && p.edited === true);
+
           allRows.push({
             photo: p,
             photoId: p.id,
@@ -6560,6 +6040,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
             numSortVal: numSortVal,
             memo: photoMemo,
             isSub: isSub,
+            alignedByConfig: alignedByConfig,
             insertedSubDash: insertedSubDash,
             gubun: gubunStr,
             facilityType: fType,
@@ -6567,7 +6048,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
             txtObj: txtObj,
             prefix: rawPrefix,
             specParts: specParts,
-            config: FACILITY_CONFIG[fType] || null,
+            config: cfgForRow,
             rawText: raw,
             isEdited: isRowEdited
           });
@@ -6893,6 +6374,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
     table.appendChild(tbody);
     table._colDefs = colDefs; // 엑셀 붙여넣기 시 열 구조 참조용 바인딩
+    table._allRows = allRows; // 150줄 제한 없는 전수 필터/찾아바꾸기용 전체 행 참조
     table._displayRows = displayRows;
     table._loadMoreRows = renderNextChunk;
 
@@ -7025,7 +6507,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           }
         });
 
-        memoInput.addEventListener('change', function () {
+        memoInput.addEventListener('change', async function () {
           recordUndoSnapshot();
           var newM = memoInput.value.trim();
           row.photo.memo = newM;
@@ -7034,8 +6516,16 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           var pMemoEl = document.getElementById('photo-memo');
           if (pMemoEl && selectedPhotoId === row.photoId) {
             pMemoEl.value = newM;
+            clearEditFormDirty();
           }
+          updateLabelsOnMap();
+          updateMarkerModeOnMap();
           updateFloatingWindowSpecs(row.photoId);
+          if (typeof saveMetadataToLocalFolder === 'function') {
+            try { await saveMetadataToLocalFolder(metadata); } catch (e) {}
+          }
+          memoInput.classList.add('saved-flash');
+          setTimeout(function () { memoInput.classList.remove('saved-flash'); }, 500);
         });
 
         memoInput.addEventListener('keydown', function (e) {
@@ -7644,7 +7134,20 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         var colKey = cTd.getAttribute('data-col-key');
         var partIdxAttr = cTd.getAttribute('data-part-idx');
 
-        if (colKey === 'facility') {
+        if (colKey === 'memo') {
+          row.memo = singleVal;
+          if (row.photo) row.photo.memo = singleVal;
+          var mInp = cTd.querySelector('input');
+          if (mInp) {
+            mInp.value = singleVal;
+            mInp.classList.add('saved-flash');
+            setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 600, mInp);
+          }
+          cTd.setAttribute('data-cell-value', singleVal);
+          var sideMemo = document.getElementById('photo-memo');
+          if (sideMemo && selectedPhotoId === row.photoId) sideMemo.value = singleVal;
+          changedRows.add({ row: row, tr: tr, memoOnly: !row.txtObj && (!row.specParts || row.specParts.length === 0) });
+        } else if (colKey === 'facility') {
           row.facilityType = singleVal;
           var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[singleVal] : null;
           row.config = cfg || { layer: singleVal + '_T', prefix: singleVal };
@@ -7720,6 +7223,11 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
       for (var r = 0; r < rawLines.length; r++) {
         var currentTrIdx = startRowIdx + r;
+        // 150줄 초과 다중 행 붙여넣기 시 자동으로 다음 청크를 추가 로드하여 누락 방지!
+        while (currentTrIdx >= visibleTrs.length && table._loadMoreRows && table._loadMoreRows()) {
+          allTrs = Array.from(tbody.querySelectorAll('tr'));
+          visibleTrs = allTrs.filter(function (trEl) { return trEl.style.display !== 'none'; });
+        }
         if (currentTrIdx >= visibleTrs.length) break;
 
         var curTr = visibleTrs[currentTrIdx];
@@ -7728,6 +7236,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
         var lineCells = rawLines[r].split('\t');
         var rowChanged = false;
+        var memoOnlyChange = true;
 
         var cellValIdx = 0;
         for (var colIdx = startColIdx; colIdx < colDefs.length && cellValIdx < lineCells.length; colIdx++) {
@@ -7735,8 +7244,23 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           var cellValue = (lineCells[cellValIdx] || '').trim();
           cellValIdx++;
 
-          if (colDef.key === 'facility') {
+          if (colDef.key === 'memo') {
+            row.memo = cellValue;
+            if (row.photo) row.photo.memo = cellValue;
+            var memoInp = curTr.querySelector('.grid-memo-input');
+            if (memoInp) {
+              memoInp.value = cellValue;
+              memoInp.classList.add('saved-flash');
+              setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 600, memoInp);
+            }
+            var memoTd = curTr.querySelector('td.col-memo');
+            if (memoTd) memoTd.setAttribute('data-cell-value', cellValue);
+            var sideM = document.getElementById('photo-memo');
+            if (sideM && selectedPhotoId === row.photoId) sideM.value = cellValue;
+            rowChanged = true;
+          } else if (colDef.key === 'facility') {
             if (cellValue) {
+              memoOnlyChange = false;
               row.facilityType = cellValue;
               var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[cellValue] : null;
               row.config = cfg || { layer: cellValue + '_T', prefix: cellValue };
@@ -7758,6 +7282,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
               rowChanged = true;
             }
           } else if (colDef.isSpecField) {
+            memoOnlyChange = false;
             var pIdx = colDef.partIdx;
             while (row.specParts.length <= pIdx) {
               row.specParts.push('');
@@ -7777,7 +7302,9 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         }
 
         if (rowChanged) {
-          applyRowSpecTextAndEdited(row, curTr, r);
+          if (!memoOnlyChange || row.txtObj) {
+            applyRowSpecTextAndEdited(row, curTr, r);
+          }
           updatedCount++;
         }
       }
@@ -7911,118 +7438,169 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       var isScopeSelection = scopeSelRadio && scopeSelRadio.checked;
       var isExactMatch = exactMatchCheckbox && exactMatchCheckbox.checked;
 
-      var targetCells = [];
-      if (isScopeSelection && table._selectedArea && table._selectedArea.cells) {
-        targetCells = table._selectedArea.cells;
-      } else {
-        // 결과표 전체: 화면에 표시된 모든 행의 편집 가능한 셀 수집
-        var tbody = table.querySelector('tbody');
-        if (tbody) {
-          var rows = Array.from(tbody.querySelectorAll('tr')).filter(function (r) {
-            return r.style.display !== 'none';
-          });
-          rows.forEach(function (r) {
-            var cells = r.querySelectorAll('td.grid-editable-cell');
-            cells.forEach(function (c) { targetCells.push(c); });
-          });
-        }
-      }
-
-      if (targetCells.length === 0) {
-        showUndoToast('바꿀 대상 셀이 없습니다.', '#94a3b8');
-        return;
-      }
-
-      // 작업 전 실행 취소(Undo) 스냅샷 생성
       recordUndoSnapshot();
 
       var replacedCount = 0;
-      var changedRows = new Set();
+      var changedRows = new Map();
 
-      targetCells.forEach(function (td) {
-        var tr = td.closest('tr');
-        var row = tr ? tr._rowData : null;
-        if (!row) return;
-
-        var colKey = td.getAttribute('data-col-key');
-        var partIdxAttr = td.getAttribute('data-part-idx');
-        var input = td.querySelector('input');
-        var curVal = input ? input.value : (td.getAttribute('data-cell-value') || '');
-
-        var newVal = curVal;
+      function matchAndReplaceValue(curVal) {
         if (isExactMatch) {
-          if (curVal === findText) {
-            newVal = replaceText;
-          }
-        } else {
-          if (curVal.indexOf(findText) !== -1) {
-            newVal = curVal.split(findText).join(replaceText);
-          }
+          return curVal === findText ? replaceText : curVal;
         }
+        return (curVal && curVal.indexOf(findText) !== -1) ? curVal.split(findText).join(replaceText) : curVal;
+      }
 
-        if (newVal !== curVal) {
-          replacedCount++;
+      if (isScopeSelection && table._selectedArea && table._selectedArea.cells && table._selectedArea.cells.length > 0) {
+        table._selectedArea.cells.forEach(function (td) {
+          var tr = td.closest('tr');
+          var row = tr ? tr._rowData : null;
+          if (!row) return;
 
-          // 1) 시설물명 열
-          if (colKey === 'facility') {
-            row.facilityType = newVal;
-            var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[newVal] : null;
-            row.config = cfg || { layer: newVal + '_T', prefix: newVal };
-            var newPrefix = (row.config && row.config.prefix) ? row.config.prefix : newVal;
-            row.prefix = row.isSub ? ('+' + newPrefix) : newPrefix;
-            if (!row.isSub && row.photo) row.photo.facilityType = newVal;
-            if (row.txtObj) {
-              row.txtObj.layer = (row.config && row.config.layer) ? row.config.layer : (newVal + '_T');
-              row.txtObj.facilityType = newVal;
-            }
-            if (input) {
-              input.value = newVal;
-              input.classList.add('saved-flash');
-              setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 700, input);
-            }
-            td.setAttribute('data-cell-value', newVal);
-            changedRows.add({ row: row, tr: tr });
-          }
-          // 2) 사진메모 열
-          else if (colKey === 'memo') {
-            row.memo = newVal;
-            if (row.photo) row.photo.memo = newVal;
-            if (input) {
-              input.value = newVal;
-              input.classList.add('saved-flash');
-              setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 700, input);
-            }
-            td.setAttribute('data-cell-value', newVal);
-            var pMemoEl = document.getElementById('photo-memo');
-            if (pMemoEl && selectedPhotoId === row.photoId) {
-              pMemoEl.value = newVal;
-            }
-            changedRows.add({ row: row, tr: tr });
-          }
-          // 3) 제원 열 (구경, 재질, 규격 등)
-          else {
-            var pIdx = partIdxAttr !== null && partIdxAttr !== undefined ? parseInt(partIdxAttr, 10) : -1;
-            if (pIdx >= 0) {
-              while (row.specParts.length <= pIdx) row.specParts.push('');
-              row.specParts[pIdx] = newVal;
-              if (input) {
-                input.value = newVal;
-                input.classList.add('saved-flash');
-                setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 700, input);
+          var colKey = td.getAttribute('data-col-key');
+          var partIdxAttr = td.getAttribute('data-part-idx');
+          var input = td.querySelector('input');
+          var curVal = input ? input.value : (td.getAttribute('data-cell-value') || '');
+          var newVal = matchAndReplaceValue(curVal);
+
+          if (newVal !== curVal) {
+            replacedCount++;
+            if (colKey === 'facility') {
+              row.facilityType = newVal;
+              var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[newVal] : null;
+              row.config = cfg || { layer: newVal + '_T', prefix: newVal };
+              var newPrefix = (row.config && row.config.prefix) ? row.config.prefix : newVal;
+              row.prefix = row.isSub ? ('+' + newPrefix) : newPrefix;
+              if (!row.isSub && row.photo) row.photo.facilityType = newVal;
+              if (row.txtObj) {
+                row.txtObj.layer = (row.config && row.config.layer) ? row.config.layer : (newVal + '_T');
+                row.txtObj.facilityType = newVal;
               }
-              td.setAttribute('data-cell-value', newVal);
-              changedRows.add({ row: row, tr: tr });
+            } else if (colKey === 'memo') {
+              row.memo = newVal;
+              if (row.photo) row.photo.memo = newVal;
+              var pMemoEl = document.getElementById('photo-memo');
+              if (pMemoEl && selectedPhotoId === row.photoId) pMemoEl.value = newVal;
+            } else {
+              var pIdx = partIdxAttr !== null && partIdxAttr !== undefined ? parseInt(partIdxAttr, 10) : -1;
+              if (pIdx >= 0) {
+                while (row.specParts.length <= pIdx) row.specParts.push('');
+                row.specParts[pIdx] = newVal;
+              }
+            }
+            if (input) {
+              input.value = newVal;
+              input.classList.add('saved-flash');
+              setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 700, input);
+            }
+            td.setAttribute('data-cell-value', newVal);
+            changedRows.set(row, tr);
+          }
+        });
+      } else {
+        // [V02 치명적 버그 수정] "표 전체" 모드: 150줄 제한 없이 table._displayRows 전체 데이터(151번째 이후 모든 행 포함) 전수 순회!
+        var allDisplayRows = table._displayRows || [];
+        var colDefs = table._colDefs || [];
+        var trLookup = new Map();
+        var tbody = table.querySelector('tbody');
+        if (tbody) {
+          tbody.querySelectorAll('tr').forEach(function (trEl) {
+            if (trEl._rowData && trEl.style.display !== 'none') trLookup.set(trEl._rowData, trEl);
+          });
+        }
+        var hasMemoCol = colDefs.some(function (cd) { return cd.key === 'memo'; });
+
+        allDisplayRows.forEach(function (row) {
+          if (!row) return;
+          var tr = trLookup.get(row) || null;
+          var rowModified = false;
+
+          var curFac = row.facilityType || '';
+          var nextFac = matchAndReplaceValue(curFac);
+          if (nextFac !== curFac) {
+            replacedCount++;
+            rowModified = true;
+            row.facilityType = nextFac;
+            var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[nextFac] : null;
+            row.config = cfg || { layer: nextFac + '_T', prefix: nextFac };
+            var newPrefix = (row.config && row.config.prefix) ? row.config.prefix : nextFac;
+            row.prefix = row.isSub ? ('+' + newPrefix) : newPrefix;
+            if (!row.isSub && row.photo) row.photo.facilityType = nextFac;
+            if (row.txtObj) {
+              row.txtObj.layer = (row.config && row.config.layer) ? row.config.layer : (nextFac + '_T');
+              row.txtObj.facilityType = nextFac;
+            }
+            if (tr) {
+              var facTd = tr.querySelector('td.col-facility');
+              var facInp = tr.querySelector('.grid-facility-input');
+              if (facTd) facTd.setAttribute('data-cell-value', nextFac);
+              if (facInp) {
+                facInp.value = nextFac;
+                facInp.classList.add('saved-flash');
+                setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 700, facInp);
+              }
             }
           }
-        }
-      });
 
-      // 변경된 행들 캐드 제원 텍스트 재조립 및 도면 동기화
+          if (hasMemoCol) {
+            var curM = row.memo || '';
+            var nextM = matchAndReplaceValue(curM);
+            if (nextM !== curM) {
+              replacedCount++;
+              rowModified = true;
+              row.memo = nextM;
+              if (row.photo) row.photo.memo = nextM;
+              var pMemoEl = document.getElementById('photo-memo');
+              if (pMemoEl && selectedPhotoId === row.photoId) pMemoEl.value = nextM;
+              if (tr) {
+                var mTd = tr.querySelector('td.col-memo');
+                var mInp = tr.querySelector('.grid-memo-input');
+                if (mTd) mTd.setAttribute('data-cell-value', nextM);
+                if (mInp) {
+                  mInp.value = nextM;
+                  mInp.classList.add('saved-flash');
+                  setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 700, mInp);
+                }
+              }
+            }
+          }
+
+          if (Array.isArray(row.specParts)) {
+            for (var pIdx = 0; pIdx < row.specParts.length; pIdx++) {
+              var curPart = row.specParts[pIdx] || '';
+              if (curPart === '-' && row.isSub) continue;
+              var nextPart = matchAndReplaceValue(curPart);
+              if (nextPart !== curPart) {
+                replacedCount++;
+                rowModified = true;
+                row.specParts[pIdx] = nextPart;
+                if (tr) {
+                  var sTd = tr.querySelector('td[data-part-idx="' + pIdx + '"]');
+                  var sInp = tr.querySelector('input[data-part-idx="' + pIdx + '"]');
+                  if (sTd) sTd.setAttribute('data-cell-value', nextPart);
+                  if (sInp) {
+                    sInp.value = nextPart;
+                    sInp.classList.add('saved-flash');
+                    setTimeout(function (el) { if (el) el.classList.remove('saved-flash'); }, 700, sInp);
+                  }
+                }
+              }
+            }
+          }
+
+          if (rowModified) {
+            changedRows.set(row, tr);
+          }
+        });
+      }
+
       if (changedRows.size > 0) {
         var seed = 0;
-        changedRows.forEach(function (item) {
-          applyRowSpecTextAndEdited(item.row, item.tr, seed++);
+        changedRows.forEach(function (tr, row) {
+          applyRowSpecTextAndEdited(row, tr, seed++);
         });
+        if (selectedPhotoId) {
+          selectPhoto(selectedPhotoId, true, true);
+        }
 
         updateLabelsOnMap();
         updateMarkerModeOnMap();
@@ -8066,6 +7644,30 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }, true); // 캡처링 단계에서 등록하여 브라우저 기본 동작 확실히 가로채기
   }
 
+  /** 검수 표(Grid)에서 수정된 행의 specValues를 즉시 동기화하여 우클릭 저장 시 과거 값 회귀 버그 원천 차단 */
+  function syncTextObjectSpecValuesFromRow(txtObj, row, newSpecText) {
+    if (!txtObj || !row) return;
+    var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[row.facilityType] : null;
+    if (row.alignedByConfig && cfg && Array.isArray(cfg.fields) && cfg.fields.length > 0) {
+      var synced = {};
+      cfg.fields.forEach(function (f, idx) {
+        var cell = (row.specParts && row.specParts[idx] !== undefined) ? String(row.specParts[idx]).trim() : '';
+        if (cell === '-' && row.isSub) cell = '';
+        synced[f.id] = cell;
+      });
+      txtObj.specValues = normalizeFacilityValues(row.facilityType, synced, newSpecText);
+      txtObj._preferParsedText = false;
+    } else {
+      var ds = deserializeSpecText(newSpecText, txtObj.layer, row.facilityType);
+      if (ds && ds.values) {
+        txtObj.specValues = ds.values;
+      } else {
+        txtObj.specValues = null;
+      }
+      txtObj._preferParsedText = true;
+    }
+  }
+
   /** 행의 제원 CAD 텍스트 재조립 및 검수 완료 플래그 적용 헬퍼 */
   function applyRowSpecTextAndEdited(row, tr, seedIdx) {
     var newSpecText = buildSpecTextFromRow(row);
@@ -8075,7 +7677,9 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       if (row.config && row.config.layer) {
         row.txtObj.layer = row.config.layer;
       }
+      row.txtObj.facilityType = row.facilityType;
       row.txtObj.edited = true;
+      syncTextObjectSpecValuesFromRow(row.txtObj, row, newSpecText);
     } else if (metadata && metadata.texts) {
       var newTextId = 'text-spec-' + row.photo.id + '-' + Date.now() + '-' + (seedIdx || 0);
       var newObj = {
@@ -8084,11 +7688,13 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         y: row.photo.position ? row.photo.position.y : 0,
         text: newSpecText,
         layer: (row.config && row.config.layer) ? row.config.layer : (row.facilityType + '_T'),
-        color: 7,
+        color: (row.config && row.config.color != null) ? Number(row.config.color) : 7,
         facilityType: row.facilityType,
         edited: true
       };
+      syncTextObjectSpecValuesFromRow(newObj, row, newSpecText);
       metadata.texts.push(newObj);
+      textByIdMap.set(newTextId, newObj);
       row.txtObj = newObj;
       if (!row.photo.specTextIds) row.photo.specTextIds = [];
       row.photo.specTextIds.push(newTextId);
@@ -8096,6 +7702,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     row.rawText = newSpecText;
+    row.isEdited = true;
 
     if (tr) {
       var rowSaveBtn = tr.querySelector('.grid-save-btn');
@@ -8107,8 +7714,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     if (row.photo) {
-      var allEdited = isPhotoAllSpecsEdited(row.photo);
-      row.photo.edited = allEdited;
+      row.photo.edited = isPhotoAllSpecsEdited(row.photo);
     }
   }
 
@@ -8279,11 +7885,8 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
   }
 
-  /** 엑셀 그리드 셀에서 인라인 제원 수정 시 실시간 CAD 텍스트 재조립 및 도면/메타데이터 자동 저장 */
+  /** 엑셀 그리드 셀에서 인라인 제원 수정 시 실시간 CAD 텍스트 + specValues 재조립 및 도면/메타데이터 자동 저장 */
   async function handleGridCellChange(row, partIndex, newValue, inputEl) {
-    if (selectedPhotoId !== row.photoId) {
-      selectedPhotoId = row.photoId;
-    }
     recordUndoSnapshot();
 
     var trimmed = (newValue || '').trim();
@@ -8292,46 +7895,17 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
     row.specParts[partIndex] = trimmed;
 
-    var newSpecText = buildSpecTextFromRow(row);
+    applyRowSpecTextAndEdited(row, inputEl ? inputEl.closest('tr') : null, 0);
 
-    // 1. metadata.texts 안의 해당 텍스트 객체 갱신 또는 신규 등록
-    if (row.txtObj) {
-      row.txtObj.text = newSpecText;
-    } else if (metadata && metadata.texts) {
-      var newTextId = 'text-spec-' + row.photo.id + '-' + Date.now();
-      var newObj = {
-        id: newTextId,
-        x: row.photo.position ? row.photo.position.x : 0,
-        y: row.photo.position ? row.photo.position.y : 0,
-        text: newSpecText,
-        layer: (row.config && row.config.layer) ? row.config.layer : (row.facilityType + '_T'),
-        color: 7,
-        facilityType: row.facilityType
-      };
-      metadata.texts.push(newObj);
-      row.txtObj = newObj;
-      if (!row.photo.specTextIds) row.photo.specTextIds = [];
-      row.photo.specTextIds.push(newTextId);
-      if (!row.photo.specTextId) row.photo.specTextId = newTextId;
-    }
+    // 우측 제원 편집 카드와 selectedPhotoId를 일치시켜 우클릭 시 교차 오염 원천 차단!
+    selectPhoto(row.photoId, true, true);
 
-    row.rawText = newSpecText;
-
-    // 인라인 수정 시 검수 상태 플래그 동기화
-    if (row.txtObj) {
-      row.txtObj.edited = true;
-    }
-    if (row.photo) {
-      row.photo.edited = isPhotoAllSpecsEdited(row.photo);
-    }
-
-    // 2. 도면 위의 캐드 텍스트 오버레이 및 사진창 캐드 전개 텍스트 즉시 다시 그리기
     updateLabelsOnMap();
     updateMarkerModeOnMap();
     overlays.forEach(function (o) { o.draw(); });
     updateFloatingWindowSpecs(row.photoId);
+    updateInspectStatusCounts();
 
-    // 3. 로컬 폴더에 메타데이터 확실한 자동 저장
     if (typeof saveMetadataToLocalFolder === 'function') {
       try {
         await saveMetadataToLocalFolder(metadata);
@@ -8340,7 +7914,6 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       }
     }
 
-    // 4. 셀에 녹색 반짝임 피드백 (저장 완료 시각화)
     if (inputEl) {
       inputEl.classList.add('saved-flash');
       setTimeout(function () {
@@ -8351,45 +7924,33 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
   /** 엑셀 그리드 셀에서 시설물명 수정 시 레이어 및 접두어 자동 전환 로직 */
   async function handleGridFacilityChange(row, newFacilityName, inputEl) {
-    if (selectedPhotoId !== row.photoId) {
-      selectedPhotoId = row.photoId;
-    }
-
     row.facilityType = newFacilityName;
     var cfg = FACILITY_CONFIG ? FACILITY_CONFIG[newFacilityName] : null;
     row.config = cfg || { layer: newFacilityName + '_T', prefix: newFacilityName };
 
-    // 접두어 갱신
     var newPrefix = (row.config && row.config.prefix) ? row.config.prefix : newFacilityName;
     row.prefix = row.isSub ? ('+' + newPrefix) : newPrefix;
 
-    // 주시설물인 경우 사진 객체의 facilityType도 동기화
     if (!row.isSub) {
       row.photo.facilityType = newFacilityName;
     }
 
-    // CAD 텍스트의 레이어 갱신
     var targetLayer = (row.config && row.config.layer) ? row.config.layer : (newFacilityName + '_T');
     if (row.txtObj) {
       row.txtObj.layer = targetLayer;
       row.txtObj.facilityType = newFacilityName;
     }
 
-    // 제원 텍스트 재조립
-    var newSpecText = buildSpecTextFromRow(row);
-    if (row.txtObj) {
-      row.txtObj.text = newSpecText;
-    }
-    row.rawText = newSpecText;
+    applyRowSpecTextAndEdited(row, inputEl ? inputEl.closest('tr') : null, 0);
+    selectPhoto(row.photoId, true, true);
 
-    // 도면 및 사진창 실시간 갱신
     updateLabelsOnMap();
     updateMarkerModeOnMap();
     overlays.forEach(function (o) { o.draw(); });
     updateFloatingWindowSpecs(row.photoId);
+    updateInspectStatusCounts();
 
-    // 로컬 파일 자동 저장
-    if (typeof dirHandle !== 'undefined' && dirHandle && typeof saveMetadataToLocalFolder === 'function') {
+    if (typeof saveMetadataToLocalFolder === 'function') {
       try {
         await saveMetadataToLocalFolder(metadata);
       } catch (err) {
@@ -8409,57 +7970,20 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   /** 엑셀 그리드 행에서 [저장] 클릭 시 검수 완료 및 파란 마커 저장 로직 */
   async function handleGridRowSave(row, saveBtn, tr) {
     recordUndoSnapshot();
-    if (selectedPhotoId !== row.photoId) {
-      selectedPhotoId = row.photoId;
-    }
 
-    // 1. 제원 텍스트 재조립 및 CAD 텍스트 동기화
-    var newSpecText = buildSpecTextFromRow(row);
-
-    if (row.txtObj) {
-      row.txtObj.text = newSpecText;
-      if (row.config && row.config.layer) {
-        row.txtObj.layer = row.config.layer;
-      }
-    } else if (metadata && metadata.texts) {
-      var newTextId = 'text-spec-' + row.photo.id + '-' + Date.now();
-      var newObj = {
-        id: newTextId,
-        x: row.photo.position ? row.photo.position.x : 0,
-        y: row.photo.position ? row.photo.position.y : 0,
-        text: newSpecText,
-        layer: (row.config && row.config.layer) ? row.config.layer : (row.facilityType + '_T'),
-        color: 7,
-        facilityType: row.facilityType
-      };
-      metadata.texts.push(newObj);
-      row.txtObj = newObj;
-      if (!row.photo.specTextIds) row.photo.specTextIds = [];
-      row.photo.specTextIds.push(newTextId);
-      if (!row.photo.specTextId) row.photo.specTextId = newTextId;
-    }
-
-    row.rawText = newSpecText;
-
-    // [사용자 결정: 개별 시설물 독립 검수 + 전체 완료 시에만 파란 마커 확정]
-    if (row.txtObj) {
-      row.txtObj.edited = true;
-    }
     if (!row.isSub && row.photo.facilityType !== row.facilityType && row.facilityType) {
       row.photo.facilityType = row.facilityType;
     }
 
-    // 사진의 모든 제원이 빠짐없이 완료되었는지 엄격하게 판정
-    var allEdited = isPhotoAllSpecsEdited(row.photo);
-    row.photo.edited = allEdited;
+    applyRowSpecTextAndEdited(row, tr, 0);
+    // 우측 제원 편집 패널도 현재 행 사진으로 즉시 동기화 (우클릭 시 타 사진 데이터 덮어쓰기 원천 차단!)
+    selectPhoto(row.photoId, true, true);
 
-    // 2. 도면 마커 및 레이블 실시간 동기화, 사진창 CAD 전개 텍스트 동기화
     updateLabelsOnMap();
     updateMarkerModeOnMap();
     overlays.forEach(function (o) { o.draw(); });
     updateFloatingWindowSpecs(row.photoId);
 
-    // 3. 로컬 파일 확실한 저장 (스마트 권한 복구 및 다운로드 안전망)
     var isSaved = false;
     if (typeof saveMetadataToLocalFolder === 'function') {
       try {
@@ -8474,7 +7998,6 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       isSaved = true;
     }
 
-    // 4. 시각적 피드백 (항상 '저장' 글자 유지, 파란색 .is-edited 적용!)
     if (saveBtn) {
       saveBtn.textContent = '저장';
       saveBtn.classList.add('is-edited');
@@ -8482,7 +8005,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
     if (tr) {
       tr.style.transition = 'background 0.3s';
-      tr.style.background = 'rgba(59, 130, 246, 0.25)'; // 파란색 저장 완료 피드백
+      tr.style.background = 'rgba(59, 130, 246, 0.25)';
       setTimeout(function () {
         tr.style.background = '';
       }, 600);
@@ -8559,54 +8082,15 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       var row = item.row;
       var tr = item.tr;
 
-      // 1. 제원 텍스트 재조립 및 CAD 텍스트 동기화
-      var newSpecText = buildSpecTextFromRow(row);
-
-      if (row.txtObj) {
-        row.txtObj.text = newSpecText;
-        if (row.config && row.config.layer) {
-          row.txtObj.layer = row.config.layer;
-        }
-      } else if (metadata && metadata.texts) {
-        var newTextId = 'text-spec-' + row.photo.id + '-' + Date.now() + '-' + i;
-        var newObj = {
-          id: newTextId,
-          x: row.photo.position ? row.photo.position.x : 0,
-          y: row.photo.position ? row.photo.position.y : 0,
-          text: newSpecText,
-          layer: (row.config && row.config.layer) ? row.config.layer : (row.facilityType + '_T'),
-          color: 7,
-          facilityType: row.facilityType
-        };
-        metadata.texts.push(newObj);
-        row.txtObj = newObj;
-        if (!row.photo.specTextIds) row.photo.specTextIds = [];
-        row.photo.specTextIds.push(newTextId);
-        if (!row.photo.specTextId) row.photo.specTextId = newTextId;
-      }
-
-      row.rawText = newSpecText;
-
-      // [사용자 결정: 개별 시설물 독립 검수 + 전체 완료 시에만 파란 마커 확정]
-      if (row.txtObj) {
-        row.txtObj.edited = true;
-      }
       if (!row.isSub && row.photo.facilityType !== row.facilityType && row.facilityType) {
         row.photo.facilityType = row.facilityType;
       }
-
-      var allEdited = isPhotoAllSpecsEdited(row.photo);
-      row.photo.edited = allEdited;
-
-      // 개별 행 버튼 시각 피드백 (항상 '저장' 글자 유지, 파란색 활성화)
-      var rowSaveBtn = tr ? tr.querySelector('.grid-save-btn') : null;
-      if (rowSaveBtn) {
-        rowSaveBtn.textContent = '저장';
-        rowSaveBtn.classList.add('is-edited');
-        rowSaveBtn.title = '저장 완료된 시설물 (클릭 시 재수정 내용 다시 저장)';
-      }
-
+      applyRowSpecTextAndEdited(row, tr, i);
       savedCount++;
+    }
+
+    if (selectedPhotoId) {
+      selectPhoto(selectedPhotoId, true, true);
     }
 
     // 2. 도면 마커 및 레이블 실시간 동기화, 사진창 CAD 전개 텍스트 동기화
@@ -8649,8 +8133,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
   /** 사진의 도면 CAD 좌표로 지도를 부드럽게 이동하고 확대 */
   function panToPhotoLocation(photo) {
     if (!photo || !photo.position || !map || !window.DxfToGeoJSON) return;
-    var posY = photo.position.y < 0 ? -photo.position.y : photo.position.y;
-    var lngLat = window.DxfToGeoJSON.dxfToLngLat(photo.position.x, posY);
+    var lngLat = window.DxfToGeoJSON.dxfToLngLat(photo.position.x, photo.position.y);
     if (lngLat) {
       var targetLatLng = new google.maps.LatLng(lngLat[1], lngLat[0]);
       map.panTo(targetLatLng);
@@ -8970,81 +8453,80 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
   }
 
-  /** DXF 파싱 결과로부터 블록 삽입점과 폴리선 선분을 25m 격자 공간 인덱스로 초고속 구축 */
-  function buildSnapIndex(dxf) {
+  /** DXF 파싱 결과(단일 또는 다중 배열)로부터 블록 삽입점과 곡선 폴리선(bulge 포함) 선분을 25m 격자 공간 인덱스로 초고속 구축 */
+  function buildSnapIndex(dxfOrList) {
     snapBlockPoints = [];
     snapSegments = [];
-    snapSpatialGrid = {}; // 격자 초기화
-    if (!dxf || !dxf.entities || !Array.isArray(dxf.entities)) return;
+    snapSpatialGrid = {};
+    if (!dxfOrList) return;
 
-    var entities = dxf.entities;
-    var len = entities.length;
+    var dxfList = Array.isArray(dxfOrList) ? dxfOrList : [dxfOrList];
 
-    for (var i = 0; i < len; i++) {
-      var ent = entities[i];
-      if (!ent || !ent.type) continue;
-      var type = String(ent.type).toUpperCase();
+    for (var dIdx = 0; dIdx < dxfList.length; dIdx++) {
+      var dxf = dxfList[dIdx];
+      if (!dxf || !dxf.entities || !Array.isArray(dxf.entities)) continue;
+      var entities = dxf.entities;
+      var len = entities.length;
 
-      // 1. 블록 객체(INSERT)의 삽입점 수집
-      if (type === 'INSERT') {
-        var pos = ent.position || ent.insertionPoint || ent.insert;
-        if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
-          var bObj = { x: pos.x, y: pos.y, name: ent.name || '심볼' };
-          snapBlockPoints.push(bObj);
-          var gx = Math.floor(pos.x / SNAP_GRID_SIZE);
-          var gy = Math.floor(pos.y / SNAP_GRID_SIZE);
-          getGridCell(gx, gy).blocks.push(bObj);
-        }
-      }
-      // 2. 직선(LINE) 선분 수집
-      else if (type === 'LINE') {
-        var sp = ent.startPoint || (ent.vertices && ent.vertices[0]);
-        var ep = ent.endPoint || (ent.vertices && ent.vertices[1]);
-        if (sp && ep && typeof sp.x === 'number' && typeof ep.x === 'number') {
-          addSegmentToGrid(sp.x, sp.y, ep.x, ep.y, ent.layer || '도로선');
-        }
-      }
-      // 3. 폴리선(LWPOLYLINE, POLYLINE)의 연속 선분 수집
-      else if (type === 'LWPOLYLINE' || type === 'POLYLINE') {
-        var verts = ent.vertices;
-        if (verts && verts.length >= 2) {
-          var isLw = type === 'LWPOLYLINE';
-          var ext = isLw ? getExtrusionHelper(ent) : null;
-          var elev = isLw ? (ent.elevation || 0) : 0;
+      for (var i = 0; i < len; i++) {
+        var ent = entities[i];
+        if (!ent || !ent.type) continue;
+        var type = String(ent.type).toUpperCase();
 
-          for (var v = 0; v < verts.length - 1; v++) {
-            var v1 = verts[v];
-            var v2 = verts[v + 1];
-            var x1 = v1.x, y1 = v1.y;
-            var x2 = v2.x, y2 = v2.y;
-            if (ext) {
-              var w1 = ocsToWcsHelper(x1, y1, elev, ext);
-              var w2 = ocsToWcsHelper(x2, y2, elev, ext);
-              x1 = w1.x; y1 = w1.y;
-              x2 = w2.x; y2 = w2.y;
-            }
-            addSegmentToGrid(x1, y1, x2, y2, ent.layer || '폴리선');
+        // 1. 블록 객체(INSERT)의 삽입점 수집
+        if (type === 'INSERT') {
+          var pos = ent.position || ent.insertionPoint || ent.insert;
+          if (pos && typeof pos.x === 'number' && typeof pos.y === 'number') {
+            var bObj = { x: pos.x, y: pos.y, name: ent.name || '심볼' };
+            snapBlockPoints.push(bObj);
+            var gx = Math.floor(pos.x / SNAP_GRID_SIZE);
+            var gy = Math.floor(pos.y / SNAP_GRID_SIZE);
+            getGridCell(gx, gy).blocks.push(bObj);
           }
-
-          var closed = ent.closed || ent.shape;
-          if (closed && verts.length >= 3) {
-            var vLast = verts[verts.length - 1];
-            var vFirst = verts[0];
-            var xl = vLast.x, yl = vLast.y;
-            var xf = vFirst.x, yf = vFirst.y;
-            if (ext) {
-              var wl = ocsToWcsHelper(xl, yl, elev, ext);
-              var wf = ocsToWcsHelper(xf, yf, elev, ext);
-              xl = wl.x; yl = wl.y;
-              xf = wf.x; yf = wf.y;
+        }
+        // 2. 직선(LINE) 선분 수집
+        else if (type === 'LINE') {
+          var sp = ent.startPoint || (ent.vertices && ent.vertices[0]);
+          var ep = ent.endPoint || (ent.vertices && ent.vertices[1]);
+          if (sp && ep && typeof sp.x === 'number' && typeof ep.x === 'number') {
+            addSegmentToGrid(sp.x, sp.y, ep.x, ep.y, ent.layer || '도로선');
+          }
+        }
+        // 3. 폴리선(LWPOLYLINE, POLYLINE) — 곡률(bulge) 원호 보간 점열까지 스냅 선분으로 완벽 수집!
+        else if (type === 'LWPOLYLINE' || type === 'POLYLINE') {
+          if (window.DxfToGeoJSON && typeof window.DxfToGeoJSON.expandPolylineWcsPoints === 'function') {
+            var wcsPts = window.DxfToGeoJSON.expandPolylineWcsPoints(ent);
+            for (var p = 0; p < wcsPts.length - 1; p++) {
+              addSegmentToGrid(wcsPts[p].x, wcsPts[p].y, wcsPts[p + 1].x, wcsPts[p + 1].y, ent.layer || '폴리선');
             }
-            addSegmentToGrid(xl, yl, xf, yf, ent.layer || '폴리선');
+          } else if (ent.vertices && ent.vertices.length >= 2) {
+            for (var v = 0; v < ent.vertices.length - 1; v++) {
+              addSegmentToGrid(ent.vertices[v].x, ent.vertices[v].y, ent.vertices[v + 1].x, ent.vertices[v + 1].y, ent.layer || '폴리선');
+            }
+          }
+        }
+        // 4. 원호(ARC) 스냅 지원
+        else if (type === 'ARC' && ent.center && typeof ent.radius === 'number' && ent.radius > 0) {
+          var sa = ent.startAngle != null ? ent.startAngle : 0;
+          var ea = ent.endAngle != null ? ent.endAngle : 2 * Math.PI;
+          var da = ea - sa;
+          while (da <= 0) da += 2 * Math.PI;
+          var segs = Math.max(6, Math.min(24, Math.ceil(da / (Math.PI / 12))));
+          var prevAx = ent.center.x + ent.radius * Math.cos(sa);
+          var prevAy = ent.center.y + ent.radius * Math.sin(sa);
+          for (var s = 1; s <= segs; s++) {
+            var ang = sa + (s / segs) * da;
+            var curAx = ent.center.x + ent.radius * Math.cos(ang);
+            var curAy = ent.center.y + ent.radius * Math.sin(ang);
+            addSegmentToGrid(prevAx, prevAy, curAx, curAy, ent.layer || '원호');
+            prevAx = curAx;
+            prevAy = curAy;
           }
         }
       }
     }
 
-    console.log('NDMAP 공간격자 스냅 엔진: 블록 ' + snapBlockPoints.length + '개, 선분 ' + snapSegments.length + '개 2,000배 초고속 인덱싱 완료!');
+    console.log('NDMAP V02 공간격자 스냅 엔진: 블록 ' + snapBlockPoints.length + '개, 선분 ' + snapSegments.length + '개 인덱싱 완료!');
     if (snapBlockPoints.length === 0 && snapSegments.length === 0) {
       console.warn('NDMAP ⚠️ 주의: 현재 로드된 DXF에서 스냅 가능한 블록/폴리선 객체를 찾지 못했습니다.');
     }
@@ -9353,24 +8835,29 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
               var newCadY = snapResult.snapped ? snapResult.y : rawCad.y;
 
               var targetPhoto = overlayInstance.photo || photo;
+              recordUndoSnapshot();
               // 1. 마커 및 관련 텍스트(번호, 제원) 좌표 일괄 업데이트
               updatePhotoAndRelatedCoords(targetPhoto, newCadX, newCadY);
 
-              // 2. [위치 영구 고정] 오버레이의 div 위치를 최종 확정 좌표로 동기화
               targetPhoto.position.x = newCadX;
               targetPhoto.position.y = newCadY;
+              targetPhoto.x = newCadX;
+              targetPhoto.y = newCadY;
 
-              // [포개진 마커 분리 이동] 겹쳐 있던 그룹에서 옮긴 경우 마커 관계를 재계산하여 단독 분리 완성!
               if (overlayInstance.isMultiple) {
                 drawPhotoOverlays();
               } else {
+                var movedLl = window.DxfToGeoJSON.dxfToLngLat(newCadX, newCadY);
+                if (movedLl) overlayInstance.position = new google.maps.LatLng(movedLl[1], movedLl[0]);
                 overlayInstance.draw();
                 updateMarkerModeOnMap();
                 updateLabelsOnMap();
               }
 
-              // 3. 메타데이터 실시간 저장 수행
-              saveCurrentPhoto();
+              // [V02 버그 수정] 선택되지 않은 마커를 이동해도 타 사진 제원을 덮어쓰지 않고 좌표만 안전하게 즉시 저장!
+              saveMetadataToLocalFolder(metadata).catch(function (err) {
+                console.warn('마커 이동 자동 저장 실패:', err);
+              });
 
               var snapMsg = snapResult.snapped ? (' (' + snapResult.label + ')') : '';
               console.log('NDMAP: 마커 이동 완료 -> X: ' + newCadX.toFixed(3) + ', Y: ' + newCadY.toFixed(3) + snapMsg);
@@ -9477,56 +8964,83 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         var newX = snapResult.snapped ? snapResult.x : rawCad.x;
         var newY = snapResult.snapped ? snapResult.y : rawCad.y;
 
-        // 새 사진 번호 채번: 기존 번호 중 최대값 + 1
+        // [V02 채번 오류 및 레이어 불일치 완벽 수정]
+        // 배수관/600 등 일반 제원 숫자를 제외하고 오직 실제 '사진번호'에서만 최대값+1을 계산하며, 레이어명을 현장 앱과 동일하게 맞춥니다.
         var maxNum = 0;
+        var detectedNumLayer = '사진번호';
+        var numIdSet = new Set();
+        if (metadata.photos) {
+          metadata.photos.forEach(function (p) {
+            if (p.numTextId) numIdSet.add(p.numTextId);
+            if (p.photoNumber) {
+              var pn = parseInt(String(p.photoNumber).split('_')[0], 10);
+              if (!isNaN(pn) && pn > 0 && pn < 100000 && pn > maxNum) maxNum = pn;
+            }
+          });
+        }
         if (metadata.texts) {
           metadata.texts.forEach(function (t) {
-            var m = String(t.text || '').match(/\d+/);
-            if (m) {
-              var n = parseInt(m[0], 10);
+            if (!t) return;
+            var isNumTxt = numIdSet.has(t.id) || (t.layer && String(t.layer).indexOf('사진번호') === 0);
+            if (!isNumTxt) return;
+            if (t.layer) detectedNumLayer = t.layer;
+            var mainNumPart = String(t.text || '').trim().split('_')[0];
+            if (/^\d+$/.test(mainNumPart)) {
+              var n = parseInt(mainNumPart, 10);
               if (!isNaN(n) && n > maxNum) maxNum = n;
             }
           });
         }
         var nextNum = maxNum > 0 ? (maxNum + 1) : (metadata.photos ? metadata.photos.length + 1 : 1);
 
+        recordUndoSnapshot();
+
         // 1. 번호 텍스트 생성
         var textUniqueId = 'txt_' + Date.now();
         var newNumTextObj = {
           id: textUniqueId,
           text: String(nextNum),
-          layer: '사진번호_T',
+          layer: detectedNumLayer,
           position: { x: newX, y: newY },
           x: newX,
           y: newY,
           color: 7
         };
+        if (!metadata.texts) metadata.texts = [];
         metadata.texts.push(newNumTextObj);
+        textByIdMap.set(textUniqueId, newNumTextObj);
 
-        // 2. 새 사진(마커) 객체 생성
+        // 2. 새 사진(마커) 객체 생성 (아직 제원 입력 전이므로 미검수 주황색으로 시작)
         var photoUniqueId = 'photo_new_' + Date.now();
         var newPhotoObj = {
           id: photoUniqueId,
-          fileName: '', // 초기 사진 없음 상태
+          photoNumber: String(nextNum),
+          fileName: '',
           facilityType: '일반사진',
           numTextId: textUniqueId,
           specTextIds: [],
+          x: newX,
+          y: newY,
           position: { x: newX, y: newY },
           memo: '',
-          edited: true
+          isTextOnly: true,
+          edited: false
         };
         metadata.photos.push(newPhotoObj);
+        photoByIdMap.set(photoUniqueId, newPhotoObj);
 
-        // 모드 해제 및 화면 반영
         cancelAddMarkerMode();
         drawPhotoOverlays();
-        selectPhoto(photoUniqueId);
+        selectPhoto(photoUniqueId, false, true);
+        updateInspectStatusCounts();
+        updateProgressBar();
 
-        // 실시간 저장
-        saveCurrentPhoto();
+        saveMetadataToLocalFolder(metadata).catch(function (err) {
+          console.warn('새 마커 생성 자동 저장 실패:', err);
+        });
 
         var snapNote = snapResult.snapped ? (' (' + snapResult.label + ')') : '';
-        alert('사진 #' + nextNum + ' 새 마커가 생성되었습니다!' + snapNote + '\n우측 사이드바에서 시설물 속성과 메모를 입력하거나, [사진 붙여넣기]로 사진을 연결하세요.');
+        showUndoToast('➕ 사진 #' + nextNum + ' 새 마커 생성됨' + snapNote + ' — 우측에서 시설물을 추가하거나 사진을 붙여넣으세요.', '#34d399');
       });
     }
 
@@ -9648,24 +9162,31 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       metadata.photos.splice(photoIdx, 1);
     }
 
-    // 3. 지도 오버레이 갱신 (현재 텍스트끔/마커끔 상태 철저 보존)
+    // 3. 색인표 및 지도 오버레이 갱신
+    clearEditFormDirty();
+    rebuildFastIndexes();
     drawPhotoOverlays();
     updateMarkerModeOnMap();
     updateLabelsOnMap();
+    updateFacilitySelectOptions();
+    updateInspectFacilityOptions();
+    updateInspectStatusCounts();
+    updateProgressBar();
 
-    // 4. 다음 마커 선택 또는 패널 초기화
+    // 4. 이웃 마커를 강제 검수완료(saveCurrentPhoto)시키지 않고 순수 선택만 수행하며 마지막 마커 삭제도 디스크에 안전 저장!
     if (metadata.photos.length > 0) {
       var nextIdx = Math.min(photoIdx, metadata.photos.length - 1);
-      selectPhoto(metadata.photos[nextIdx].id);
+      selectPhoto(metadata.photos[nextIdx].id, false, true);
     } else {
       selectedPhotoId = null;
       document.getElementById('detail-panel').style.display = 'none';
       document.getElementById('welcome-panel').style.display = 'block';
     }
 
-    // 5. 실시간 저장
-    saveCurrentPhoto();
-    alert('사진 ' + numStr + ' 마커가 성공적으로 삭제되었습니다.');
+    saveMetadataToLocalFolder(metadata, { allowEmptyPhotos: true }).catch(function (err) {
+      console.warn('마커 삭제 저장 실패:', err);
+    });
+    showUndoToast('🗑️ 사진 ' + numStr + ' 마커가 삭제되었습니다. (Ctrl+Z로 복구 가능)', '#f87171');
   }
 
 
@@ -9889,66 +9410,32 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
 
   // =========================================================================
-  // ★ [시설물 카드 상하 순서 변경 엔진]
+  // ★ [사진 치수 실측 모듈 연동 엔진 (지연 로딩 + 실제 로컬 폴더 JPG 영구 저장 + 제원칸 원클릭 입력)]
   // =========================================================================
-  function moveAttributeCard(card, direction) {
-    var container = card.parentNode;
-    if (!container) return;
-
-    if (direction === -1) {
-      var prev = card.previousElementSibling;
-      if (prev) {
-        container.insertBefore(card, prev);
-      }
-    } else if (direction === 1) {
-      var next = card.nextElementSibling;
-      if (next) {
-        container.insertBefore(next, card);
-      }
-    }
-
-    // 주시설물(1번째)과 부속시설물(2번째 이후) 속성 자동 재동기화 및 각 카드 미리보기 갱신
-    var cards = container.querySelectorAll('.attribute-card');
-    cards.forEach(function (c, idx) {
-      if (idx === 0) {
-        c.removeAttribute('data-is-sub');
-      } else {
-        c.setAttribute('data-is-sub', 'true');
-      }
-      var cType = c.getAttribute('data-facility-type');
-      var cConfig = FACILITY_CONFIG[cType];
-      if (cConfig) {
-        updateCardPrefixBadge(c);
-        updateSpecPreview(c, cConfig);
-      }
-    });
-
-    updateFloatingWindowSpecs(); // 화면 오버레이 실시간 갱신 (사진창은 그대로 열림 유지!)
-  }
-
-  // =========================================================================
-  // ★ [사진 치수 실측 모듈 연동 엔진 (index.html 과 100% 동일)]
-  // =========================================================================
-  function launchPhotoMeasure() {
+  async function launchPhotoMeasure() {
     if (!selectedPhotoId || !metadata || !metadata.photos) {
       alert('치수를 실측할 사진을 먼저 지도에서 선택해 주세요.');
       return;
     }
-    var photo = metadata.photos.find(function (p) { return p.id === selectedPhotoId; });
+    var photo = getPhotoById(selectedPhotoId);
     if (!photo) return;
 
-    var imgSrc = photoBlobUrls[photo.fileName];
+    var imgSrc = photoBlobUrls[photo.fileName] || '';
     var modalImg = document.getElementById('image-modal-src');
     if (modalImg && modalImg.src && modalImg.src.startsWith('blob:')) {
       imgSrc = modalImg.src;
     }
+    if (!imgSrc && photo.fileName) {
+      showLoading(true, '원본 사진 불러오는 중...');
+      imgSrc = await ensurePhotoUrl(photo.fileName);
+      showLoading(false);
+    }
 
     if (!imgSrc) {
-      alert('사진 이미지를 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
+      alert('이 마커에 연결된 사진 파일을 찾을 수 없습니다.');
       return;
     }
 
-    // 실측 시야 확보를 위해 플로팅 사진창이 열려 있다면 잠시 숨김 (닫거나 완료 시 복원)
     var fw = document.getElementById('floating-image-window');
     var fwWasVisible = fw && (fw.style.display !== 'none');
     if (fw) fw.style.display = 'none';
@@ -9967,12 +9454,31 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     if (window.PhotoMeasure) {
-      window.PhotoMeasure.open(imgSrc, function (annotatedBlob) {
+      window.PhotoMeasure.open(imgSrc, async function (annotatedBlob) {
         window._phmFwWasVisible = false;
-        var newFileName = '치수실측_' + Date.now() + '.jpg';
+        var baseNum = photo.photoNumber || 'photo';
+        var newFileName = '치수실측_' + baseNum + '_' + Date.now() + '.jpg';
         var file = new File([annotatedBlob], newFileName, { type: 'image/jpeg' });
         photoBlobs[newFileName] = file;
         photoBlobUrls[newFileName] = URL.createObjectURL(file);
+
+        // [V02 치명적 유실 해결] 작업 폴더(dirHandle)에 실제 .jpg 파일로 영구 기록!
+        if (dirHandle) {
+          try {
+            var fh = await dirHandle.getFileHandle(newFileName, { create: true });
+            var wr = await fh.createWritable();
+            await wr.write(annotatedBlob);
+            await wr.close();
+            photoFileEntries[newFileName] = fh;
+          } catch (diskErr) {
+            console.warn('치수실측 사진 디스크 저장 실패, 브라우저 다운로드로 백업:', diskErr);
+            var dlUrl = photoBlobUrls[newFileName];
+            var a = document.createElement('a');
+            a.href = dlUrl;
+            a.download = newFileName;
+            a.click();
+          }
+        }
 
         if (!photo.subPhotos) photo.subPhotos = [];
         photo.subPhotos.push({
@@ -9980,14 +9486,11 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           type: '치수실측'
         });
 
-        // 뷰어 및 썸네일 갱신
         openPhotoViewerWithSiblings(photo, [photo]);
-
-        alert('📐 치수 실측이 완료되었습니다!\n실측 주석 사진이 보조 사진으로 추가되었습니다.\n측정된 수치(높이, 폭)를 확인하시고 제원 입력칸에 직접 입력해 주세요.');
-        saveCurrentPhoto();
+        await saveMetadataToLocalFolder(metadata);
+        showUndoToast('📸 치수실측 증빙 사진(' + newFileName + ')이 작업 폴더에 영구 저장되었습니다!', '#34d399');
       });
 
-      // PC 분할 모드 영역 크기 변화에 맞춰 사진 캔버스 자동 최적화
       setTimeout(function () {
         if (window.PhotoMeasure && typeof window.PhotoMeasure.fitToScreen === 'function') {
           window.PhotoMeasure.fitToScreen();
@@ -10098,15 +9601,19 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
               var newCadX = snapResult.snapped ? snapResult.x : rawCad.x;
               var newCadY = snapResult.snapped ? snapResult.y : rawCad.y;
 
-              // [단독 분리 이동 확정] 서브 사진만 단독으로 새 좌표로 이동!
+              // [단독 분리 이동 확정] 서브 사진만 단독으로 새 좌표로 이동 (타 사진 제원 오염 없이 좌표만 안전 저장!)
+              recordUndoSnapshot();
               updatePhotoAndRelatedCoords(subPhoto, newCadX, newCadY);
               subPhoto.position.x = newCadX;
               subPhoto.position.y = newCadY;
+              subPhoto.x = newCadX;
+              subPhoto.y = newCadY;
 
-              // 전체 오버레이 재계산으로 독립 마커로 분리
               drawPhotoOverlays();
-              selectPhoto(subPhoto.id);
-              saveCurrentPhoto();
+              selectPhoto(subPhoto.id, false, true);
+              saveMetadataToLocalFolder(metadata).catch(function (err) {
+                console.warn('서브 사진 분리 이동 저장 실패:', err);
+              });
 
               console.log('NDMAP: 서브 사진 단독 분리 이동 완료 ->', subPhoto.fileName, newCadX, newCadY);
             }

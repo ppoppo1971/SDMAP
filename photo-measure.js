@@ -1,18 +1,19 @@
 /**
- * photo-measure.js (v2)
- * 모바일 현장용 사진 정밀 실측 모듈
- * - 3개 임의 눈금 자유 지정 1D 호모그래피 보정 (방안 B)
- * - 틸트각 및 초점거리 역산 기반 정밀 수평(가로) 스케일 계산 (오차 3% 이내)
- * - 손가락 점 드래그 위치 수정 & ↶ 한 점 되돌리기 지원
- * - 2,400px 자동 다운샘플링으로 저사양 폰 / iOS 메모리 최적화
- * - Safe-area / dvh 지원 및 측정 목록 다중 관리
+ * photo-measure.js (V02 정밀·편의 강화판)
+ * 모바일 현장 & 사무실 PC 공용 사진 정밀 실측 모듈
+ *
+ * V02 주요 개선사항:
+ * 1. 수평/준수평 촬영 시 가로폭(W) 단위 오류(/f 중복 나눗셈 및 c3≈0 수치 폭주) 완벽 교정
+ * 2. 확대 상태 화면 이동(Pan) 완벽 지원:
+ *    - 툴바 [✋ 화면 이동] 토글 버튼 (모바일 1손가락 / PC 좌클릭 드래그 이동)
+ *    - PC 마우스 우클릭 드래그 / 휠클릭 드래그 / Space+드래그 즉시 화면 이동
+ *    - 모바일 2손가락 핀치 줌 종료 시 오동작 점 찍힘 원천 차단
+ * 3. 측정된 높이(H)·폭(W)을 현재 열린 시설물 제원 입력칸(높이·폭·제원·규격)으로 원클릭 자동 입력 연동
+ * 4. isOpen() 상태 조회 지원(안드로이드 뒤로가기 시 사진 삭제 방지) 및 ObjectURL 메모리 누수 제거
  */
 (function (global) {
   'use strict';
 
-  // ==========================================
-  // 1. 수학 계산 엔진 (1D Homography Math)
-  // ==========================================
   class PhotoMeasureMath {
     constructor() {
       this.c1 = null;
@@ -23,12 +24,11 @@
       this.z0 = 0.0;
       this.z1 = 2.0;
       this.z2 = 4.0;
-      this.axis = { x: 0, y: -1 }; // 스타프 축 단위벡터
+      this.axis = { x: 0, y: -1 };
       this.imgWidth = 1920;
       this.imgHeight = 1080;
     }
 
-    /** 스타프 3점 보정 (임의 눈금 z0 < z1 < z2 지원) */
     calibrate(p0, p1, p2, z0 = 0.0, z1 = 2.0, z2 = 4.0, imgW = 1920, imgH = 1080) {
       if (!p0 || !p1 || !p2) return false;
       if (z0 >= z1 || z1 >= z2) return false;
@@ -42,23 +42,18 @@
       this.imgWidth = imgW;
       this.imgHeight = imgH;
 
-      // 스타프 방향 단위벡터 (p0 -> p2)
       const ax = p2.x - p0.x;
       const ay = p2.y - p0.y;
       const len = Math.hypot(ax, ay);
       if (len < 5) return false;
       this.axis = { x: ax / len, y: ay / len };
 
-      // 스타프 축으로의 투영 거리 (p0 = 0)
       const u1 = this._project(p1);
       const u2 = this._project(p2);
-
       if (u1 <= 0 || u2 <= 0 || Math.abs(u1 - u2) < 2) return false;
 
-      // 상대 고도
       const rz1 = z1 - z0;
       const rz2 = z2 - z0;
-
       const det = u1 * u2 * (rz1 - rz2);
       if (Math.abs(det) < 1e-6) return false;
 
@@ -75,7 +70,6 @@
       return this.c1 !== null && this.c3 !== null && this.p0 !== null;
     }
 
-    /** 임의 점의 실제 고도(m) 계산 */
     getElevation(pt) {
       if (!this.isCalibrated()) return null;
       const u = this._project(pt);
@@ -84,7 +78,6 @@
       return this.z0 + (this.c1 * u) / denom;
     }
 
-    /** 두 점 사이의 정밀 치수 산출 (수직 높이 + 정밀 수평 가로) */
     calculateMeasurement(pt1, pt2) {
       if (!this.isCalibrated()) return null;
 
@@ -94,28 +87,39 @@
 
       const vertical = Math.abs(zA - zB);
 
-      // --- 정밀 수평(가로) 계산 ---
-      // 스마트폰 기본 1X 렌즈 초점거리 추정 (35mm 환산 26mm 기준, f ≈ W * 1.25)
-      const f = this.imgWidth * 1.25;
-      const Zinf = this.z0 + (this.c1 / this.c3);
-      const centerPt = { x: this.imgWidth / 2, y: this.imgHeight / 2 };
-      const Zc = this.getElevation(centerPt) || (zA + zB) / 2;
+      // 정밀 수평(가로) 스케일 계산 (m / px)
+      const uAvg = (this._project(pt1) + this._project(pt2)) / 2;
+      const localDenom = Math.max(0.15, this.c3 * uAvg + 1);
+      // 기본 국소 투영 미분 스케일 dz/du = |c1| / (c3 * u + 1)^2 [m/px]
+      const fallbackLocalScale = Math.abs(this.c1) / (localDenom * localDenom);
 
-      let hScale = null;
-      if (Math.abs(this.c3) > 1e-9) {
-        // 카메라 상하 기울기(theta) 역산
-        const tanTheta = ((Zc - Zinf) * this.c3 * this.c3 * f) / this.c1;
-        const sinTheta = Math.abs(Math.sin(Math.atan(tanTheta)));
-        const zAvg = (zA + zB) / 2;
-        hScale = Math.abs(sinTheta * (Zinf - zAvg)) / f;
-      } else {
-        // 수평 상태
-        const uAvg = (this._project(pt1) + this._project(pt2)) / 2;
-        hScale = Math.abs(this.c1) / (f * (this.c3 * uAvg + 1));
+      let hScale = fallbackLocalScale;
+      const perspStrength = Math.abs(this.c3 * this.imgHeight);
+
+      // 원근 수렴이 충분히 존재하는 경사 촬영일 때만 틸트각 역산 적용 (c3≈0 수치 폭주 원천 차단)
+      if (perspStrength > 0.025 && Math.abs(this.c1) > 1e-6) {
+        const f = this.imgWidth * 1.25;
+        const Zinf = this.z0 + (this.c1 / this.c3);
+        const centerPt = { x: this.imgWidth / 2, y: this.imgHeight / 2 };
+        const Zc = this.getElevation(centerPt);
+        const zRef = (Zc !== null && isFinite(Zc)) ? Zc : (zA + zB) / 2;
+
+        const tanTheta = ((zRef - Zinf) * this.c3 * this.c3 * f) / this.c1;
+        if (isFinite(tanTheta)) {
+          const sinTheta = Math.abs(Math.sin(Math.atan(tanTheta)));
+          const zAvg = (zA + zB) / 2;
+          const tiltedScale = Math.abs(sinTheta * (Zinf - zAvg)) / f;
+          if (isFinite(tiltedScale) && tiltedScale > fallbackLocalScale * 0.25 && tiltedScale < fallbackLocalScale * 4.0) {
+            hScale = tiltedScale;
+          }
+        }
       }
 
-      const dx = Math.abs(pt1.x - pt2.x);
-      const horizontal = dx * (hScale || 0.001);
+      // 스타프 축에 수직인 성분(횡방향 픽셀 거리) 추출
+      const perpX = -this.axis.y;
+      const perpY = this.axis.x;
+      const dPerp = Math.abs((pt2.x - pt1.x) * perpX + (pt2.y - pt1.y) * perpY);
+      const horizontal = dPerp * (hScale || 0.001);
       const direct = Math.sqrt(vertical * vertical + horizontal * horizontal);
 
       return {
@@ -128,9 +132,6 @@
     }
   }
 
-  // ==========================================
-  // 2. 전체화면 모달 UI 및 터치 제어
-  // ==========================================
   class PhotoMeasureModal {
     constructor() {
       this.math = new PhotoMeasureMath();
@@ -140,32 +141,40 @@
       this.img = null;
       this.rawImageSrc = null;
 
-      // 뷰포트 변환
       this.transform = { x: 0, y: 0, scale: 1 };
 
-      // 상태 관리: 'CALIBRATE' | 'MEASURE'
       this.state = 'CALIBRATE';
-      this.refPoints = []; // [p0, p1, p2]
-      this.measurePoints = []; // [m1, m2]
-      this.measureHistory = []; // [{p1, p2, res}]
+      this.refPoints = [];
+      this.measurePoints = [];
+      this.measureHistory = [];
 
-      // 터치 & 제스처
+      // 이동(Pan) 모드 및 입력 제스처 상태
+      this.isPanMode = false;
+      this.isSpacePressed = false;
+      this.isPanning = false;
+      this.panLastPos = null;
+      this.wasMultiTouch = false;
+
       this.isInteracting = false;
       this.activeTouchPos = null;
       this.activeWorldPos = null;
-      this.draggedPointRef = null; // 손가락으로 드래그 수정 중인 점 객체
+      this.draggedPointRef = null;
       this.lastPinchDist = 0;
       this.lastPinchCenter = null;
 
       this.currentResult = null;
       this.onSaveSubPhotoCallback = null;
+      this.onApplyValueCallback = null;
       this.renderPending = false;
 
-      // 플로팅 윈도우 상태 관리 (방안 1)
       this.isMaximized = false;
-      this.preMaxCoords = { left: '70px', top: '76px', width: '680px', height: '590px' };
+      this.preMaxCoords = { left: '70px', top: '76px', width: '680px', height: '610px' };
 
       this.initDom();
+    }
+
+    isOpen() {
+      return !!(this.overlay && this.overlay.style.display !== 'none');
     }
 
     initDom() {
@@ -175,7 +184,6 @@
       div.id = 'phm-overlay';
       div.style.display = 'none';
 
-      // 저장된 눈금값 복원
       const savedZ = this.getSavedStaffValues();
 
       div.innerHTML = `
@@ -200,6 +208,7 @@
           </div>
 
           <div class="phm-canvas-toolbar">
+            <button id="phm-btn-pan" class="phm-tool-btn" title="화면 이동 모드 전환 (PC: 우클릭/스페이스 드래그도 가능)">✋</button>
             <button id="phm-btn-undo" class="phm-tool-btn" title="한 점 되돌리기">↶</button>
             <button id="phm-btn-recalibrate" class="phm-tool-btn" title="스타프 다시 보정">🔄</button>
             <button id="phm-btn-reset-view" class="phm-tool-btn" title="화면 크기 맞추기">🔍</button>
@@ -210,7 +219,6 @@
         </div>
 
         <div class="phm-bottom-panel">
-          <!-- 스타프 눈금 자유 지정 (방안 B) -->
           <div class="phm-staff-row">
             <span class="phm-staff-title">스타프 눈금(3점):</span>
             <div class="phm-staff-inputs">
@@ -222,34 +230,36 @@
             </div>
           </div>
 
-          <!-- 실시간 측정 결과 카드 -->
           <div class="phm-result-row">
             <div class="phm-result-card">
               <div>
                 <div class="phm-result-label">높이 (H)</div>
                 <div class="phm-result-val v-val" id="phm-res-v">0.00 m</div>
               </div>
-              <button class="phm-copy-btn" id="phm-copy-v">📋 복사</button>
+              <div class="phm-card-btns">
+                <button class="phm-apply-btn" id="phm-apply-v" title="현재 열린 제원 입력칸(높이)에 바로 넣기">📥 제원입력</button>
+                <button class="phm-copy-btn" id="phm-copy-v" title="클립보드 복사">📋</button>
+              </div>
             </div>
             <div class="phm-result-card">
               <div>
                 <div class="phm-result-label">가로 / 폭 (W)</div>
                 <div class="phm-result-val h-val" id="phm-res-h">0.00 m</div>
               </div>
-              <button class="phm-copy-btn" id="phm-copy-h">📋 복사</button>
+              <div class="phm-card-btns">
+                <button class="phm-apply-btn" id="phm-apply-h" title="현재 열린 제원 입력칸(폭/제원)에 바로 넣기">📥 제원입력</button>
+                <button class="phm-copy-btn" id="phm-copy-h" title="클립보드 복사">📋</button>
+              </div>
             </div>
           </div>
 
-          <!-- 측정 내역 히스토리 칩스 -->
           <div class="phm-history-box" id="phm-history-box"></div>
         </div>
 
-        <!-- [신규] 우측 하단 리사이즈 손잡이 -->
         <div class="phm-resize-handle" id="phm-resize-handle" title="드래그하여 창 크기 조절"></div>
       `;
 
       document.body.appendChild(div);
-
       this.overlay = div;
       this.canvas = div.querySelector('#phm-canvas');
       this.ctx = this.canvas.getContext('2d');
@@ -275,65 +285,202 @@
     }
 
     getStaffInputs() {
-      const z0 = parseFloat(this.overlay.querySelector('#phm-inp-z0').value) || 0.0;
-      const z1 = parseFloat(this.overlay.querySelector('#phm-inp-z1').value) || 2.0;
-      const z2 = parseFloat(this.overlay.querySelector('#phm-inp-z2').value) || 4.0;
-      return [z0, z1, z2];
+      const z0 = parseFloat(this.overlay.querySelector('#phm-inp-z0').value);
+      const z1 = parseFloat(this.overlay.querySelector('#phm-inp-z1').value);
+      const z2 = parseFloat(this.overlay.querySelector('#phm-inp-z2').value);
+      return [
+        isFinite(z0) ? z0 : 0.0,
+        isFinite(z1) ? z1 : 2.0,
+        isFinite(z2) ? z2 : 4.0
+      ];
+    }
+
+    setPanMode(enabled) {
+      this.isPanMode = !!enabled;
+      const panBtn = this.overlay && this.overlay.querySelector('#phm-btn-pan');
+      const vp = this.overlay && this.overlay.querySelector('#phm-viewport');
+      if (panBtn) {
+        panBtn.classList.toggle('active', this.isPanMode);
+      }
+      if (vp) {
+        vp.style.cursor = (this.isPanMode || this.isSpacePressed) ? 'grab' : 'crosshair';
+      }
     }
 
     bindEvents() {
-      // 닫기
       this.overlay.querySelector('#phm-btn-close').onclick = () => this.close();
 
-      // 화면 맞춤 (상단 헤더 및 툴바)
       const resetView = () => this.fitToScreen();
       this.overlay.querySelector('#phm-btn-reset-view').onclick = resetView;
       const headerResetBtn = this.overlay.querySelector('#phm-btn-reset-view-header');
       if (headerResetBtn) headerResetBtn.onclick = resetView;
 
-      // 최대화 / 복원 토글
       const maxBtn = this.overlay.querySelector('#phm-btn-maximize');
       if (maxBtn) maxBtn.onclick = () => this.toggleMaximize();
 
-      // 다시 보정
-      this.overlay.querySelector('#phm-btn-recalibrate').onclick = () => this.startCalibration();
-      // 되돌리기
+      const panBtn = this.overlay.querySelector('#phm-btn-pan');
+      if (panBtn) {
+        panBtn.onclick = () => {
+          this.setPanMode(!this.isPanMode);
+          this.showToast(this.isPanMode ? '✋ 화면 이동 모드 (드래그하여 이동)' : '📍 점 찍기 모드로 전환됨');
+        };
+      }
+
+      this.overlay.querySelector('#phm-btn-recalibrate').onclick = () => {
+        this.setPanMode(false);
+        this.startCalibration();
+      };
       this.overlay.querySelector('#phm-btn-undo').onclick = () => this.undoLastPoint();
 
-      // 복사
       this.overlay.querySelector('#phm-copy-v').onclick = () => this.copyToClipboard('v');
       this.overlay.querySelector('#phm-copy-h').onclick = () => this.copyToClipboard('h');
+      this.overlay.querySelector('#phm-apply-v').onclick = () => this.applyMeasurementToForm('v');
+      this.overlay.querySelector('#phm-apply-h').onclick = () => this.applyMeasurementToForm('h');
 
-      // 치수사진 저장
       this.overlay.querySelector('#phm-btn-save-photo').onclick = () => this.saveAnnotatedPhoto();
 
-      // 스타프 눈금 변경 시 실시간 반영 & 저장
-      const zInputs = ['#phm-inp-z0', '#phm-inp-z1', '#phm-inp-z2'];
-      zInputs.forEach(sel => {
+      ['#phm-inp-z0', '#phm-inp-z1', '#phm-inp-z2'].forEach(sel => {
         const el = this.overlay.querySelector(sel);
         el.addEventListener('change', () => this.onStaffValuesChanged());
+      });
+
+      // Space 키 누르는 동안 임시 화면 이동(Pan) 지원
+      window.addEventListener('keydown', (e) => {
+        if (!this.isOpen()) return;
+        if (e.code === 'Space' && document.activeElement && document.activeElement.tagName !== 'INPUT') {
+          e.preventDefault();
+          this.isSpacePressed = true;
+          const vp = this.overlay.querySelector('#phm-viewport');
+          if (vp && !this.isPanning) vp.style.cursor = 'grab';
+        } else if (e.key === 'Escape') {
+          this.close();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space' && this.isSpacePressed) {
+          this.isSpacePressed = false;
+          const vp = this.overlay && this.overlay.querySelector('#phm-viewport');
+          if (vp && !this.isPanning) vp.style.cursor = this.isPanMode ? 'grab' : 'crosshair';
+        }
       });
 
       this.bindCanvasGestures();
       this.bindFloatingWindowControls();
 
       window.addEventListener('resize', () => {
-        if (this.overlay && this.overlay.style.display !== 'none') {
+        if (this.isOpen()) {
           this.resizeCanvas();
         }
       });
     }
 
-    // -------------------------------------------------------------
-    // ★ [플로팅 윈도우 드래그, 리사이즈, 최대화 제어 엔진]
-    // -------------------------------------------------------------
+    /**
+     * 측정된 높이(v) 또는 폭(h)을 열려 있는 제원 입력 폼(PC 편집기 또는 모바일 모달)에 자동 기입
+     */
+    applyMeasurementToForm(type) {
+      if (!this.currentResult) {
+        this.showToast('먼저 치수를 측정해주세요.');
+        return;
+      }
+      const numVal = type === 'v' ? this.currentResult.vertical : this.currentResult.horizontal;
+      const strVal = Number(numVal).toFixed(1).replace(/\.0$/, '.0'); // 도로대장 표준 소수 첫째자리 우선, 필요시 정밀값
+      const exactStr = (Math.round(numVal * 100) % 10 === 0) ? numVal.toFixed(1) : numVal.toFixed(2);
+
+      if (typeof this.onApplyValueCallback === 'function') {
+        const applied = this.onApplyValueCallback(type, exactStr, this.currentResult);
+        if (applied) {
+          this.showToast(`📥 [${type === 'v' ? '높이' : '폭'}] ${exactStr}m 제원칸 입력 완료!`);
+          return;
+        }
+      }
+
+      // 1) PC 웹 편집기(#attribute-cards-container 토큰 입력칸) 자동 탐색
+      const pcContainer = document.getElementById('attribute-cards-container');
+      if (pcContainer && pcContainer.offsetParent !== null) {
+        const inputs = pcContainer.querySelectorAll('input.token-input[data-field-id]');
+        const keywords = type === 'v' ? ['높이', '고', '연장'] : ['폭', '가로', '제원', '규격', '직경', '암길이'];
+        for (let i = 0; i < inputs.length; i++) {
+          const inp = inputs[i];
+          const label = (inp.title || inp.placeholder || '').trim();
+          if (keywords.some(kw => label.indexOf(kw) !== -1)) {
+            inp.value = exactStr;
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+            inp.dispatchEvent(new Event('change', { bubbles: true }));
+            this.showToast(`📥 [${label || (type === 'v' ? '높이' : '폭')}] 칸에 ${exactStr}m 자동 입력됨!`);
+            return;
+          }
+        }
+      }
+
+      // 2) 모바일 앱(#photo-modal 또는 #streetlight-modal 내부 필드) 자동 탐색
+      const mobileContainers = [
+        document.getElementById('photo-modal-facility-form'),
+        document.getElementById('streetlight-form-container')
+      ];
+      const mKeywords = type === 'v' ? ['높이', '고'] : ['폭', '가로', '제원', '규격'];
+      for (const mc of mobileContainers) {
+        if (!mc || mc.offsetParent === null) continue;
+        const groups = mc.querySelectorAll('.form-group, .attr-field-row, label');
+        for (let g = 0; g < groups.length; g++) {
+          const grp = groups[g];
+          const txt = grp.textContent || '';
+          if (mKeywords.some(kw => txt.indexOf(kw) !== -1)) {
+            const parent = grp.tagName === 'LABEL' ? grp.parentElement : grp;
+            if (!parent) continue;
+            const sel = parent.querySelector('select');
+            const inp = parent.querySelector('input[type="text"], input[type="number"]');
+            if (sel) {
+              let matchedOpt = false;
+              for (let o = 0; o < sel.options.length; o++) {
+                if (sel.options[o].value === exactStr) {
+                  sel.value = exactStr;
+                  matchedOpt = true;
+                  break;
+                }
+              }
+              if (!matchedOpt) {
+                for (let o = 0; o < sel.options.length; o++) {
+                  if (sel.options[o].value === '직접입력') {
+                    sel.value = '직접입력';
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    const etcInp = parent.querySelector('input[id$="-etc"]');
+                    if (etcInp) {
+                      etcInp.value = exactStr;
+                      etcInp.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    matchedOpt = true;
+                    break;
+                  }
+                }
+              } else {
+                sel.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+              if (matchedOpt) {
+                this.showToast(`📥 제원 칸에 ${exactStr}m 자동 입력됨!`);
+                return;
+              }
+            } else if (inp) {
+              inp.value = exactStr;
+              inp.dispatchEvent(new Event('input', { bubbles: true }));
+              inp.dispatchEvent(new Event('change', { bubbles: true }));
+              this.showToast(`📥 제원 칸에 ${exactStr}m 자동 입력됨!`);
+              return;
+            }
+          }
+        }
+      }
+
+      // 일치하는 입력칸이 없으면 클립보드로 안전 복사 안내
+      this.copyToClipboard(type);
+    }
+
     toggleMaximize() {
       const win = this.overlay;
       const maxBtn = win.querySelector('#phm-btn-maximize');
       if (!win) return;
 
       if (!this.isMaximized) {
-        // 1. 현재 좌표 및 크기 백업
         this.preMaxCoords = {
           width: win.style.width || (win.offsetWidth + 'px'),
           height: win.style.height || (win.offsetHeight + 'px'),
@@ -341,7 +488,6 @@
           top: win.style.top || (win.offsetTop + 'px')
         };
 
-        // 2. 도면 영역의 BoundingClientRect 계산 (우측 제원 입력창 유지)
         const canvasContainer = document.querySelector('.canvas-container');
         if (canvasContainer) {
           const rect = canvasContainer.getBoundingClientRect();
@@ -351,9 +497,9 @@
           win.style.height = rect.height + 'px';
         } else {
           win.style.left = '0px';
-          win.style.top = '64px';
-          win.style.width = (window.innerWidth - 480) + 'px';
-          win.style.height = (window.innerHeight - 64) + 'px';
+          win.style.top = '0px';
+          win.style.width = window.innerWidth + 'px';
+          win.style.height = window.innerHeight + 'px';
         }
 
         win.classList.add('phm-maximized');
@@ -363,7 +509,6 @@
           maxBtn.title = '이전 크기로 복원';
         }
       } else {
-        // 3. 이전 크기로 복원
         win.style.width = this.preMaxCoords.width;
         win.style.height = this.preMaxCoords.height;
         win.style.left = this.preMaxCoords.left;
@@ -388,31 +533,24 @@
       const dragHandle = win.querySelector('#phm-drag-handle');
       const resizeHandle = win.querySelector('#phm-resize-handle');
 
-      // 클릭 시 창 포커스 (z-index 우선순위 보장)
       win.addEventListener('mousedown', () => {
         win.style.zIndex = '1008';
       });
 
-      // 1) 윈도우 헤더 드래그 이동 기능
       let isWinDragging = false;
       let winStartX = 0, winStartY = 0;
 
       dragHandle.addEventListener('mousedown', (e) => {
-        // 버튼이나 입력창 클릭 시 드래그 방지
         if (e.target.closest('button') || e.target.closest('input')) return;
-
-        // 최대화 상태에서 드래그 시도 시 이전 크기로 복원 후 드래그
         if (this.isMaximized) {
           this.toggleMaximize();
         }
-
         isWinDragging = true;
         winStartX = e.clientX - win.offsetLeft;
         winStartY = e.clientY - win.offsetTop;
         document.body.style.userSelect = 'none';
       });
 
-      // 2) 윈도우 창 크기 조절 (Resize) 기능
       let isResizing = false;
       let startWidth = 0, startHeight = 0;
       let startResizeX = 0, startResizeY = 0;
@@ -420,11 +558,9 @@
       if (resizeHandle) {
         resizeHandle.addEventListener('mousedown', (e) => {
           e.preventDefault();
-
           if (this.isMaximized) {
             this.toggleMaximize();
           }
-
           isResizing = true;
           startWidth = win.offsetWidth;
           startHeight = win.offsetHeight;
@@ -434,24 +570,20 @@
         });
       }
 
-      // 전역 마우스 이동 이벤트
       window.addEventListener('mousemove', (e) => {
-        // 드래그 이동
         if (isWinDragging) {
           let newLeft = e.clientX - winStartX;
           let newTop = e.clientY - winStartY;
-          // 브라우저 화면 밖 이탈 방지
           newLeft = Math.max(0, Math.min(window.innerWidth - win.offsetWidth, newLeft));
           newTop = Math.max(0, Math.min(window.innerHeight - win.offsetHeight, newTop));
           win.style.left = newLeft + 'px';
           win.style.top = newTop + 'px';
         }
 
-        // 크기 조절
         if (isResizing) {
           const diffX = e.clientX - startResizeX;
           const diffY = e.clientY - startResizeY;
-          const newWidth = Math.max(380, startWidth + diffX);
+          const newWidth = Math.max(360, startWidth + diffX);
           const newHeight = Math.max(320, startHeight + diffY);
           win.style.width = newWidth + 'px';
           win.style.height = newHeight + 'px';
@@ -459,7 +591,6 @@
         }
       });
 
-      // 전역 마우스 업 이벤트
       window.addEventListener('mouseup', () => {
         if (isWinDragging || isResizing) {
           if (isResizing) {
@@ -500,36 +631,48 @@
 
     bindCanvasGestures() {
       const cvs = this.canvas;
+      const vp = this.overlay.querySelector('#phm-viewport');
 
-      // 마우스 휠
+      // 우클릭 기본 컨텍스트 메뉴 차단 (우클릭 드래그 화면 이동 지원)
+      cvs.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      // 마우스 휠 확대/축소
       cvs.addEventListener('wheel', (e) => {
         e.preventDefault();
         if (!this.img) return;
         const zoom = e.deltaY < 0 ? 1.15 : 0.85;
         this.zoomAt(e.offsetX, e.offsetY, zoom);
-      });
+      }, { passive: false });
 
       // 터치 시작
       cvs.addEventListener('touchstart', (e) => {
         e.preventDefault();
-        if (e.touches.length === 1) {
+        if (e.touches.length === 1 && !this.wasMultiTouch) {
           const t = e.touches[0];
           const rect = cvs.getBoundingClientRect();
           const sx = t.clientX - rect.left;
           const sy = t.clientY - rect.top;
-          const wPt = this.screenToWorld(sx, sy);
 
+          if (this.isPanMode) {
+            this.isPanning = true;
+            this.panLastPos = { x: sx, y: sy };
+            return;
+          }
+
+          const wPt = this.screenToWorld(sx, sy);
           this.isInteracting = true;
           this.activeTouchPos = { x: sx, y: sy };
           this.activeWorldPos = wPt;
-
-          // 이미 찍힌 점이 가까이 있으면 드래그 수정 모드 진입
           this.draggedPointRef = this.findNearbyPoint(wPt, 28 / this.transform.scale);
           this.requestRender();
-        } else if (e.touches.length === 2) {
+        } else if (e.touches.length >= 2) {
+          // 2손가락 터치 진입 시 진행 중이던 점 찍기를 즉시 취소하여 오동작 방지
+          this.wasMultiTouch = true;
           this.isInteracting = false;
+          this.isPanning = false;
           this.draggedPointRef = null;
           this.activeTouchPos = null;
+          this.activeWorldPos = null;
           const t1 = e.touches[0];
           const t2 = e.touches[1];
           this.lastPinchDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -538,6 +681,7 @@
             x: ((t1.clientX + t2.clientX) / 2) - rect.left,
             y: ((t1.clientY + t2.clientY) / 2) - rect.top
           };
+          this.requestRender();
         }
       }, { passive: false });
 
@@ -546,22 +690,30 @@
         e.preventDefault();
         const rect = cvs.getBoundingClientRect();
 
-        if (e.touches.length === 1 && this.isInteracting) {
+        if (e.touches.length === 1 && !this.wasMultiTouch) {
           const t = e.touches[0];
           const sx = t.clientX - rect.left;
           const sy = t.clientY - rect.top;
-          const wPt = this.screenToWorld(sx, sy);
 
-          this.activeTouchPos = { x: sx, y: sy };
-          this.activeWorldPos = wPt;
-
-          // 점 드래그 이동 중이면 해당 점 위치 실시간 변경
-          if (this.draggedPointRef) {
-            this.draggedPointRef.x = wPt.x;
-            this.draggedPointRef.y = wPt.y;
+          if (this.isPanning && this.panLastPos) {
+            this.transform.x += sx - this.panLastPos.x;
+            this.transform.y += sy - this.panLastPos.y;
+            this.panLastPos = { x: sx, y: sy };
+            this.requestRender();
+            return;
           }
-          this.requestRender();
-        } else if (e.touches.length === 2) {
+
+          if (this.isInteracting) {
+            const wPt = this.screenToWorld(sx, sy);
+            this.activeTouchPos = { x: sx, y: sy };
+            this.activeWorldPos = wPt;
+            if (this.draggedPointRef) {
+              this.draggedPointRef.x = wPt.x;
+              this.draggedPointRef.y = wPt.y;
+            }
+            this.requestRender();
+          }
+        } else if (e.touches.length >= 2) {
           const t1 = e.touches[0];
           const t2 = e.touches[1];
           const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
@@ -587,42 +739,72 @@
       // 터치 종료
       cvs.addEventListener('touchend', (e) => {
         e.preventDefault();
-        if (this.isInteracting && this.activeWorldPos) {
-          if (this.draggedPointRef) {
-            // 드래그 수정 완료 -> 재계산
-            this.onPointModified();
-          } else {
-            // 신규 점 확정
-            this.commitPoint(this.activeWorldPos);
+        if (e.touches.length === 0) {
+          if (!this.wasMultiTouch && !this.isPanning && this.isInteracting && this.activeWorldPos) {
+            if (this.draggedPointRef) {
+              this.onPointModified();
+            } else {
+              this.commitPoint(this.activeWorldPos);
+            }
           }
+          this.wasMultiTouch = false;
+          this.isPanning = false;
+          this.panLastPos = null;
+          this.isInteracting = false;
+          this.draggedPointRef = null;
+          this.activeTouchPos = null;
+          this.activeWorldPos = null;
+          this.lastPinchDist = 0;
+          this.lastPinchCenter = null;
+          this.requestRender();
         }
-        this.isInteracting = false;
-        this.draggedPointRef = null;
-        this.activeTouchPos = null;
-        this.activeWorldPos = null;
-        this.lastPinchDist = 0;
-        this.lastPinchCenter = null;
-        this.requestRender();
       }, { passive: false });
 
-      // PC 마우스 호환
+      // PC 마우스 조작 (좌클릭: 점 찍기/점 이동 | 우클릭·휠클릭·이동모드·Space: 화면 드래그 이동)
       let isMouseDown = false;
       cvs.addEventListener('mousedown', (e) => {
+        if (!this.img) return;
+        const rect = cvs.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+
+        // 우클릭(2), 휠클릭(1), 이동 모드, 또는 Space 키 누른 상태면 화면 이동(Pan)
+        if (e.button === 1 || e.button === 2 || this.isPanMode || this.isSpacePressed) {
+          e.preventDefault();
+          this.isPanning = true;
+          this.panLastPos = { x: sx, y: sy };
+          if (vp) vp.style.cursor = 'grabbing';
+          return;
+        }
+
         if (e.button === 0) {
           isMouseDown = true;
           this.isInteracting = true;
-          const wPt = this.screenToWorld(e.offsetX, e.offsetY);
-          this.activeTouchPos = { x: e.offsetX, y: e.offsetY };
+          const wPt = this.screenToWorld(sx, sy);
+          this.activeTouchPos = { x: sx, y: sy };
           this.activeWorldPos = wPt;
           this.draggedPointRef = this.findNearbyPoint(wPt, 20 / this.transform.scale);
           this.requestRender();
         }
       });
 
-      cvs.addEventListener('mousemove', (e) => {
+      window.addEventListener('mousemove', (e) => {
+        if (!this.isOpen()) return;
+        const rect = cvs.getBoundingClientRect();
+        const sx = e.clientX - rect.left;
+        const sy = e.clientY - rect.top;
+
+        if (this.isPanning && this.panLastPos) {
+          this.transform.x += sx - this.panLastPos.x;
+          this.transform.y += sy - this.panLastPos.y;
+          this.panLastPos = { x: sx, y: sy };
+          this.requestRender();
+          return;
+        }
+
         if (isMouseDown) {
-          const wPt = this.screenToWorld(e.offsetX, e.offsetY);
-          this.activeTouchPos = { x: e.offsetX, y: e.offsetY };
+          const wPt = this.screenToWorld(sx, sy);
+          this.activeTouchPos = { x: sx, y: sy };
           this.activeWorldPos = wPt;
           if (this.draggedPointRef) {
             this.draggedPointRef.x = wPt.x;
@@ -633,6 +815,12 @@
       });
 
       window.addEventListener('mouseup', () => {
+        if (this.isPanning) {
+          this.isPanning = false;
+          this.panLastPos = null;
+          if (vp) vp.style.cursor = (this.isPanMode || this.isSpacePressed) ? 'grab' : 'crosshair';
+          return;
+        }
         if (isMouseDown) {
           isMouseDown = false;
           if (this.activeWorldPos) {
@@ -651,15 +839,12 @@
       });
     }
 
-    /** 터치 위치 주변에 기존 점이 있는지 탐색 (드래그 수정용) */
     findNearbyPoint(wPt, threshold) {
-      // 1. 측정선 점 우선 탐색
       for (let i = this.measureHistory.length - 1; i >= 0; i--) {
         const m = this.measureHistory[i];
         if (Math.hypot(m.p2.x - wPt.x, m.p2.y - wPt.y) <= threshold) return m.p2;
         if (Math.hypot(m.p1.x - wPt.x, m.p1.y - wPt.y) <= threshold) return m.p1;
       }
-      // 2. 스타프 기준점 탐색
       for (const p of this.refPoints) {
         if (Math.hypot(p.x - wPt.x, p.y - wPt.y) <= threshold) return p;
       }
@@ -687,9 +872,9 @@
             if (ok) {
               this.state = 'MEASURE';
               this.updateStepBadge('2. 치수 측정');
-              this.setGuide('✅ 스타프 보정 완료! 시설물의 대각선 끝점 2개를 터치하세요.');
+              this.setGuide('✅ 보정 완료! 시설물 끝점 2개를 찍으세요 (우클릭/✋버튼: 화면 이동)');
             } else {
-              alert('스타프 3개 점의 높이 순서가 올바르지 않습니다. 다시 찍어주세요.');
+              alert('스타프 3개 점의 순서가 올바르지 않습니다. 아래 눈금부터 순서대로 다시 찍어주세요.');
               this.refPoints = [];
               this.updateCalibrationGuide();
             }
@@ -711,25 +896,22 @@
             });
             this.updateResultDisplay(res);
             this.renderHistoryChips();
-            this.setGuide(`측정완료! 높이: ${res.vertical}m / 가로: ${res.horizontal}m`);
+            this.setGuide(`측정완료! 높이: ${res.vertical}m / 가로: ${res.horizontal}m (하단 [제원입력] 클릭 시 자동 기입)`);
           }
           this.measurePoints = [];
         } else {
-          this.setGuide('📍 측정할 두 번째 끝점을 터치하세요.');
+          this.setGuide('📍 측정할 두 번째 끝점을 찍으세요.');
         }
       }
       this.requestRender();
     }
 
-    /** ↶ 한 점 되돌리기 */
     undoLastPoint() {
       if (this.state === 'MEASURE') {
         if (this.measurePoints.length > 0) {
-          // 측정 대기 중이던 시작점 취소
           this.measurePoints = [];
-          this.setGuide('시설물의 대각선 끝점 2개를 터치하세요.');
+          this.setGuide('시설물의 끝점 2개를 터치하세요.');
         } else if (this.measureHistory.length > 0) {
-          // 마지막 측정선 취소
           this.measureHistory.pop();
           if (this.measureHistory.length > 0) {
             const prev = this.measureHistory[this.measureHistory.length - 1];
@@ -742,7 +924,6 @@
           this.renderHistoryChips();
           this.showToast('마지막 측정이 취소되었습니다.');
         } else {
-          // 측정선이 없으면 스타프 보정 단계로 되돌아감
           this.startCalibration();
         }
       } else if (this.state === 'CALIBRATE') {
@@ -759,11 +940,11 @@
       const [z0, z1, z2] = this.getStaffInputs();
       const len = this.refPoints.length;
       if (len === 0) {
-        this.setGuide(`📍 스타프 점 1 (${z0}m)을 터치하세요.`);
+        this.setGuide(`📍 스타프 점 1 (${z0}m)을 찍으세요 (확대 후 우클릭/✋버튼으로 이동)`);
       } else if (len === 1) {
-        this.setGuide(`📍 스타프 점 2 (${z1}m)를 터치하세요.`);
+        this.setGuide(`📍 스타프 점 2 (${z1}m)를 찍으세요.`);
       } else if (len === 2) {
-        this.setGuide(`📍 스타프 점 3 (${z2}m)을 터치하세요.`);
+        this.setGuide(`📍 스타프 점 3 (${z2}m)를 찍으세요.`);
       }
     }
 
@@ -847,7 +1028,8 @@
       if (!toast) return;
       toast.textContent = msg;
       toast.classList.add('show');
-      setTimeout(() => toast.classList.remove('show'), 1600);
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
     }
 
     startCalibration() {
@@ -881,7 +1063,7 @@
 
     resizeCanvas() {
       const vp = this.overlay.querySelector('#phm-viewport');
-      if (!vp) return;
+      if (!vp || vp.clientWidth === 0 || vp.clientHeight === 0) return;
       this.canvas.width = vp.clientWidth;
       this.canvas.height = vp.clientHeight;
       this.requestRender();
@@ -894,6 +1076,7 @@
       const ch = this.canvas.height;
       const iw = this.img.width;
       const ih = this.img.height;
+      if (!cw || !ch || !iw || !ih) return;
 
       const scale = Math.min(cw / iw, ch / ih) * 0.95;
       this.transform.scale = scale;
@@ -911,9 +1094,6 @@
       });
     }
 
-    // ==========================================
-    // 3. 메인 렌더링 루프 (루페 돋보기 포함)
-    // ==========================================
     render() {
       const ctx = this.ctx;
       const cw = this.canvas.width;
@@ -926,22 +1106,17 @@
       ctx.translate(this.transform.x, this.transform.y);
       ctx.scale(this.transform.scale, this.transform.scale);
 
-      // 배경 이미지
       ctx.drawImage(this.img, 0, 0);
-
       const rScale = 1 / this.transform.scale;
 
-      // 과거 측정선
       for (const m of this.measureHistory) {
         this.drawMeasureLine(ctx, m.p1, m.p2, m.res, rScale);
       }
 
-      // 현재 측정 진행 중 선
       if (this.state === 'MEASURE' && this.measurePoints.length === 1 && this.activeWorldPos) {
         this.drawMeasureLine(ctx, this.measurePoints[0], this.activeWorldPos, null, rScale, true);
       }
 
-      // 스타프 기준선
       if (this.refPoints.length > 0) {
         ctx.strokeStyle = '#3b82f6';
         ctx.lineWidth = 3 * rScale;
@@ -978,8 +1153,7 @@
 
       ctx.restore();
 
-      // 터치 루페 돋보기
-      if (this.isInteracting && this.activeTouchPos && this.activeWorldPos) {
+      if (this.isInteracting && !this.isPanning && this.activeTouchPos && this.activeWorldPos) {
         this.drawLoupe(ctx, this.activeTouchPos, this.activeWorldPos);
       }
     }
@@ -988,7 +1162,6 @@
       const dx = Math.abs(p2.x - p1.x);
       const dy = Math.abs(p2.y - p1.y);
 
-      // 수직/수평 분해선 (파란 점선)
       if (dx > 4 && dy > 4) {
         const corner = { x: p1.x, y: p2.y };
         ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
@@ -1002,7 +1175,6 @@
         ctx.setLineDash([]);
       }
 
-      // 메인 측정선 (핑크/빨강)
       ctx.strokeStyle = isPreview ? 'rgba(244, 63, 94, 0.65)' : '#f43f5e';
       ctx.lineWidth = (isPreview ? 2 : 3) * rScale;
       ctx.beginPath();
@@ -1010,7 +1182,6 @@
       ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
 
-      // 끝점 마커
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#f43f5e';
       ctx.lineWidth = 2 * rScale;
@@ -1021,7 +1192,6 @@
         ctx.stroke();
       });
 
-      // 측정값 레이블 뱃지
       if (res && !isPreview) {
         const midX = (p1.x + p2.x) / 2;
         const midY = (p1.y + p2.y) / 2;
@@ -1044,7 +1214,6 @@
       }
     }
 
-    // 터치 돋보기 루페 (손가락 윗부분 확대)
     drawLoupe(ctx, touchPos, worldPos) {
       const radius = 56;
       const loupeOffset = 85;
@@ -1067,7 +1236,6 @@
 
       ctx.drawImage(this.img, sX, sY, sW, sH, lx - radius, ly - radius, radius * 2, radius * 2);
 
-      // 십자 조준선
       ctx.strokeStyle = 'rgba(239, 68, 68, 0.95)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -1082,7 +1250,6 @@
       ctx.stroke();
       ctx.restore();
 
-      // 외곽 테두리
       ctx.save();
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 3;
@@ -1092,16 +1259,18 @@
       ctx.restore();
     }
 
-    // ==========================================
-    // 4. 모달 열기 & 고화질 다운샘플링 & 저장
-    // ==========================================
-    open(imageSource, onSaveCallback) {
+    open(imageSource, onSaveCallback, options) {
       this.initDom();
-      this.onSaveSubPhotoCallback = onSaveCallback;
+      if (this.rawImageSrc) {
+        URL.revokeObjectURL(this.rawImageSrc);
+        this.rawImageSrc = null;
+      }
+      this.onSaveSubPhotoCallback = onSaveCallback || null;
+      this.onApplyValueCallback = (options && typeof options.onApplyValue === 'function') ? options.onApplyValue : null;
+      this.setPanMode(false);
 
       const img = new Image();
       img.onload = () => {
-        // 긴 변 기준 2,400px 초과 시 다운샘플링하여 메모리 절감 & iOS 캔버스 한계 극복
         const maxDim = 2400;
         let finalCanvas = null;
 
@@ -1120,11 +1289,15 @@
 
         this.img = finalCanvas || img;
         this.overlay.style.display = 'flex';
-        
-        // 플로팅 윈도우 기본 좌표 및 크기 보장
-        if (!this.overlay.style.width || this.overlay.style.width === '100vw') {
+
+        if (window.innerWidth <= 768) {
+          this.overlay.style.left = '0px';
+          this.overlay.style.top = '0px';
+          this.overlay.style.width = '100vw';
+          this.overlay.style.height = '100dvh';
+        } else if (!this.overlay.style.width || this.overlay.style.width === '100vw') {
           this.overlay.style.width = '680px';
-          this.overlay.style.height = '590px';
+          this.overlay.style.height = '610px';
           this.overlay.style.left = '70px';
           this.overlay.style.top = '76px';
         }
@@ -1152,10 +1325,11 @@
         URL.revokeObjectURL(this.rawImageSrc);
         this.rawImageSrc = null;
       }
+      this.setPanMode(false);
+      this.isSpacePressed = false;
       this.img = null;
     }
 
-    /** 치수선이 각인된 증빙 사진 서브사진으로 저장 */
     saveAnnotatedPhoto() {
       if (!this.img || this.measureHistory.length === 0) {
         alert('먼저 치수를 1개 이상 측정한 후 저장해주세요.');
@@ -1169,13 +1343,9 @@
       offCanvas.height = ih;
       const oCtx = offCanvas.getContext('2d');
 
-      // 원본 이미지 그리기
       oCtx.drawImage(this.img, 0, 0);
-
-      // 사진 해상도에 비례하는 스케일 계산 (2400px 기준 rScale = 1.5)
       const exportScale = Math.max(1.0, Math.min(3.0, Math.max(iw, ih) / 1600));
 
-      // 스타프 선 각인
       if (this.refPoints.length === 3) {
         oCtx.strokeStyle = '#3b82f6';
         oCtx.lineWidth = 4 * exportScale;
@@ -1188,7 +1358,6 @@
         oCtx.setLineDash([]);
       }
 
-      // 측정선 각인
       for (const m of this.measureHistory) {
         this.drawMeasureLine(oCtx, m.p1, m.p2, m.res, exportScale);
       }
@@ -1197,19 +1366,20 @@
         if (!blob) return;
         if (typeof this.onSaveSubPhotoCallback === 'function') {
           this.onSaveSubPhotoCallback(blob);
-          this.showToast('📸 치수사진이 서브사진으로 등록되었습니다!');
+          this.showToast('📸 치수사진이 서브사진으로 저장되었습니다!');
         } else {
+          const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
+          a.href = url;
           a.download = '치수실측_' + Date.now() + '.jpg';
           a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
           this.showToast('📸 치수사진이 다운로드되었습니다!');
         }
       }, 'image/jpeg', 0.9);
     }
   }
 
-  // 싱글톤 전역 인스턴스 등록
   global.PhotoMeasure = new PhotoMeasureModal();
 
 })(window);
