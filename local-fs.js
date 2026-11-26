@@ -690,9 +690,10 @@
     return ok === true;
   }
 
-  // 도면 폴더 내의 메타데이터 JSON 파일 저장
-  async function saveMetadataFile(drawingName, metadata) {
-    if (!drawingName || !metadata) return false;
+  // 도면별 메타데이터 JSON 순차 쓰기 대기열 및 최신 스냅샷 병합 상태 (연속 저장 시 파일 충돌·중복 I/O 원천 차단)
+  var _metaWriteQueues = {};
+
+  async function _writeMetadataSnapshotOnce(drawingName, metadata) {
     var folderHandle = await getDrawingFolder(drawingName, true);
     if (!folderHandle) return false;
 
@@ -718,6 +719,38 @@
       false
     );
     return ok === true;
+  }
+
+  // 도면 폴더 내의 메타데이터 JSON 파일 저장 (직렬 순차 잠금 + 대기 중 중복 요청 최신본 자동 병합)
+  function saveMetadataFile(drawingName, metadata) {
+    if (!drawingName || !metadata) return Promise.resolve(false);
+    var cleanName = sanitizeDrawingName(drawingName);
+    var state = _metaWriteQueues[cleanName];
+    if (!state) {
+      state = { latestMeta: null, running: false, waiters: [] };
+      _metaWriteQueues[cleanName] = state;
+    }
+    state.latestMeta = metadata;
+
+    return new Promise(function (resolve) {
+      state.waiters.push(resolve);
+      if (state.running) return;
+      state.running = true;
+
+      (async function drain() {
+        var lastOk = false;
+        while (state.latestMeta !== null) {
+          var payload = state.latestMeta;
+          state.latestMeta = null;
+          lastOk = await _writeMetadataSnapshotOnce(drawingName, payload);
+        }
+        state.running = false;
+        var callbacks = state.waiters.splice(0, state.waiters.length);
+        for (var i = 0; i < callbacks.length; i++) {
+          try { callbacks[i](lastOk); } catch (e) {}
+        }
+      })();
+    });
   }
 
   // 도면 폴더 내의 메타데이터 JSON 읽기

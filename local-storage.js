@@ -154,6 +154,8 @@
           specValuesList: photo.specValuesList || (existingRecord ? existingRecord.specValuesList : null),
           additionalTypes: photo.additionalTypes || null,
           facilityType: photo.facilityType || null,
+          isTextOnly: photo.isTextOnly === true || (photo.isTextOnly === undefined && existingRecord ? existingRecord.isTextOnly === true : false),
+          targetGroupKey: photo.targetGroupKey !== undefined ? (photo.targetGroupKey || null) : (existingRecord ? (existingRecord.targetGroupKey || null) : null),
           subPhotos: recordSubPhotos || null
         };
 

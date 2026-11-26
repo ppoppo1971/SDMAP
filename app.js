@@ -13,8 +13,17 @@ var dxfBoundsLatLng = null;
 var currentMapType = 'none';
 
 var photos = [];
-window.photos = photos;
 var texts = [];
+if (typeof window !== 'undefined') {
+  window.photos = photos;
+  window.texts = texts;
+}
+function syncGlobalCollections() {
+  if (typeof window !== 'undefined') {
+    window.photos = photos;
+    window.texts = texts;
+  }
+}
 var photoMarkers = [];
 var photoCluster = null; // MarkerClusterer 인스턴스 (200~300장 대응)
 var textMarkers = [];
@@ -40,8 +49,54 @@ var isNewPhotoPending = false; // 신규 촬영된 사진이 저장 대기 상�
 var pendingFacilitySurvey = null; // 메모리 버퍼링 객체: 신규 조사 및 추가 서브사진을 저장 전까지 메모리에만 유지
 var streetlightPreviewObjectUrl = null; // 이미지 프리뷰용 Object URL 캐시
 
-// 모든 시설물 통합 캐시 스펙 저장 객체
-var lastSpecs = {};
+// [V03 방안 1] 단독(primary) / 부속(sub) 시설물 완전 분리 스펙 기억 저장소
+// - 오직 [저장] 버튼을 눌렀을 때만 기록 (미리보기·조회·취소 시 절대 변경 안 함)
+// - 도면 변경/목록 이동/자료 삭제 시 즉시 초기화
+var lastSpecs = { primary: {}, sub: {} };
+
+function resetLastSpecs() {
+  lastSpecs = { primary: {}, sub: {} };
+}
+
+function recordSavedSpecForFacility(facilityType, values, isSub) {
+  if (!facilityType || !values || typeof values !== 'object') return;
+  if (!lastSpecs || !lastSpecs.primary || !lastSpecs.sub) {
+    resetLastSpecs();
+  }
+  var bucket = isSub ? lastSpecs.sub : lastSpecs.primary;
+  var copied = {};
+  for (var k in values) {
+    if (Object.prototype.hasOwnProperty.call(values, k)) {
+      var rawV = values[k];
+      copied[k] = (rawV !== undefined && rawV !== null) ? String(rawV).trim() : '';
+    }
+  }
+  bucket[facilityType] = copied;
+}
+
+function isTextSubFacility(txtObj) {
+  if (!txtObj) return false;
+  if (txtObj.isSub !== undefined && txtObj.isSub !== null) {
+    return !!txtObj.isSub;
+  }
+  if (txtObj.text && String(txtObj.text).trim().charAt(0) === '+') {
+    return true;
+  }
+  if (window.photos && window.photos.length > 0 && txtObj.id) {
+    for (var pi = 0; pi < window.photos.length; pi++) {
+      var ph = window.photos[pi];
+      if (!ph) continue;
+      if (ph.specTextIds && ph.specTextIds.length > 0) {
+        var idx = ph.specTextIds.indexOf(txtObj.id);
+        if (idx === 0) return false;
+        if (idx > 0) return true;
+      } else if (ph.specTextId === txtObj.id) {
+        return false;
+      }
+    }
+  }
+  return false;
+}
 
 // [방안 2-A] 안드로이드 기본 뒤로가기 튕김 방지 전담 핸들러 상태
 var isBackHistoryPushed = false;
@@ -64,26 +119,34 @@ function clearModalHistoryState() {
   } catch (e) {}
 }
 
-// [방안 4] 현재 도면 데이터(texts)에서 동일 시설물의 가장 최근 입력 제원 객체를 역순 검색하는 함수
-function getLastSavedSpecForFacility(facilityType) {
+// [V03 방안 1] 동일 시설물의 최근 [저장] 제원을 단독(isSub=false) / 부속(isSub=true) 분리 조회
+// 1순위: 현재 도면 세션에서 [저장] 버튼을 누른 최신 값 (lastSpecs.primary / lastSpecs.sub)
+// 2순위: 현재 열린 도면(window.texts)에 저장되어 있는 동일 역할(단독/부속) 마지막 데이터 자동 이어받기
+function getLastSavedSpecForFacility(facilityType, isSub) {
   if (!facilityType) return null;
-  // 1. 메모리 세션 캐시 확인
-  if (lastSpecs && lastSpecs[facilityType] && Object.keys(lastSpecs[facilityType]).length > 0) {
-    return lastSpecs[facilityType];
-  }
-  
-  // 2. 도면 전체 texts 역순 탐색 (새로고침 후에도 직전 동일 시설물 데이터 100% 자동 채움)
-  if (!window.texts || window.texts.length === 0) return null;
+  var wantSub = !!isSub;
   var config = (typeof FACILITY_CONFIG !== 'undefined' ? FACILITY_CONFIG[facilityType] : null);
-  if (!config) return null;
+
+  // 1. 현재 도면 세션 [저장] 캐시 확인
+  if (lastSpecs) {
+    var bucket = wantSub ? lastSpecs.sub : lastSpecs.primary;
+    if (bucket && bucket[facilityType] && Object.keys(bucket[facilityType]).length > 0) {
+      return normalizeFacilityValues(facilityType, bucket[facilityType], '');
+    }
+  }
+
+  // 2. 현재 도면 texts 역순 탐색 (단독은 단독끼리, 부속은 부속끼리만 매칭)
+  if (!window.texts || window.texts.length === 0 || !config) return null;
   var confLayer = String(config.layer || '').replace(/_T$/i, '').toLowerCase();
   var confPrefix = String(config.prefix || config.title || '').replace(/^\+/, '').toLowerCase();
 
   for (var i = window.texts.length - 1; i >= 0; i--) {
     var t = window.texts[i];
-    if (!t || !t.text) continue;
+    if (!t || !t.text || t.layer === '사진번호') continue;
 
-    // 시설물 일치 판별: t.facilityType 우선 매칭, 부재 시 레이어 및 접두어 검사
+    // 단독(주시설물) vs 부속시설물 역할이 다르면 건너뜀!
+    if (isTextSubFacility(t) !== wantSub) continue;
+
     var isMatched = false;
     if (t.facilityType) {
       isMatched = (t.facilityType === facilityType);
@@ -94,13 +157,11 @@ function getLastSavedSpecForFacility(facilityType) {
     }
     if (!isMatched) continue;
 
-    // A. specValues 속성이 존재하는 경우
     if (t.specValues && Object.keys(t.specValues).length > 0) {
-      return t.specValues;
+      return normalizeFacilityValues(facilityType, t.specValues, t.text);
     }
 
-    // B. text 문자열로부터 역직렬화
-    var parsed = deserializeSpecText(t.text, config);
+    var parsed = deserializeSpecText(t.text, config, wantSub);
     if (parsed && Object.keys(parsed).length > 0) {
       return parsed;
     }
@@ -980,6 +1041,7 @@ function bindUI() {
   var objVisRed = document.getElementById('obj-vis-red');
   var objVisBlue = document.getElementById('obj-vis-blue');
   var objVisText = document.getElementById('obj-vis-text');
+  var objVisSurveyedGray = document.getElementById('obj-vis-surveyed-gray');
   if (objVisClose) objVisClose.addEventListener('click', hideObjectVisibilityModal);
   if (objVisModal) {
     objVisModal.addEventListener('click', function (e) {
@@ -987,14 +1049,33 @@ function bindUI() {
     });
   }
   function syncObjectVisibilityFromCheckboxes() {
+    var prevRed = photoMarkersVisible;
+    var prevBlue = dxfImageMarkersVisible;
+    var prevText = dxfTextVisible;
+    var prevGray = surveyedGrayVisible;
+
     photoMarkersVisible = objVisRed ? objVisRed.checked : true;
     dxfImageMarkersVisible = objVisBlue ? objVisBlue.checked : true;
     dxfTextVisible = objVisText ? objVisText.checked : true;
+    surveyedGrayVisible = objVisSurveyedGray ? objVisSurveyedGray.checked : true;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('dmap:surveyedGray', surveyedGrayVisible);
+    }
+
+    var otherChanged = (prevRed !== photoMarkersVisible) || (prevBlue !== dxfImageMarkersVisible) || (prevText !== dxfTextVisible);
+    if (prevGray !== surveyedGrayVisible) {
+      refreshAllPhotoMarkerIcons();
+      if (!otherChanged) {
+        refreshAllSurveyedStylesOnMap();
+        return;
+      }
+    }
     applyObjectVisibility();
   }
   if (objVisRed) objVisRed.addEventListener('change', syncObjectVisibilityFromCheckboxes);
   if (objVisBlue) objVisBlue.addEventListener('change', syncObjectVisibilityFromCheckboxes);
   if (objVisText) objVisText.addEventListener('change', syncObjectVisibilityFromCheckboxes);
+  if (objVisSurveyedGray) objVisSurveyedGray.addEventListener('change', syncObjectVisibilityFromCheckboxes);
 
   // 기존 menu-crs 및 file-crs-btn 이벤트 핸들러 제거 (HTML에서 삭제됨)
 
@@ -1416,7 +1497,8 @@ function saveMetadataToLocalFs() {
         layer: t.layer || '일반_T',
         color: t.color !== undefined ? t.color : 7,
         specValues: t.specValues || null,
-        facilityType: t.facilityType || null
+        facilityType: t.facilityType || null,
+        isSub: t.isSub === true
       };
     })
   };
@@ -1455,6 +1537,7 @@ function saveMetadataToLocalFs() {
             specTextId: isPrimary ? (p.specTextId || null) : null,
             specTextIds: isPrimary ? (p.specTextIds || null) : null,
             isTextOnly: isPrimary ? (p.isTextOnly === true) : false,
+            targetGroupKey: isPrimary ? (p.targetGroupKey || null) : null,
             createdAt: p.createdAt || '',
             subPhotos: isPrimary ? sList : null,
             subPhotoFiles: isPrimary ? sFiles : null
@@ -1480,6 +1563,7 @@ function saveMetadataToLocalFs() {
           specTextId: p.specTextId || null,
           specTextIds: p.specTextIds || null,
           isTextOnly: p.isTextOnly === true,
+          targetGroupKey: p.targetGroupKey || null,
           createdAt: p.createdAt || '',
           subPhotos: singleList,
           subPhotoFiles: singleFiles
@@ -1516,7 +1600,8 @@ async function exportCurrentProjectZip() {
         id: t.id, x: t.x, y: t.y, text: t.text || '',
         fontSize: t.fontSize || 12, layer: t.layer || '일반_T',
         color: t.color !== undefined ? t.color : 7,
-        specValues: t.specValues || null, facilityType: t.facilityType || null
+        specValues: t.specValues || null, facilityType: t.facilityType || null,
+        isSub: t.isSub === true
       };
     })
   };
@@ -1542,6 +1627,7 @@ async function exportCurrentProjectZip() {
           specTextId: isPrimary ? (p.specTextId || null) : null,
           specTextIds: isPrimary ? (p.specTextIds || null) : null,
           isTextOnly: isPrimary ? (p.isTextOnly === true) : false,
+          targetGroupKey: isPrimary ? (p.targetGroupKey || null) : null,
           createdAt: p.createdAt || '', subPhotos: isPrimary ? sList : null, subPhotoFiles: isPrimary ? sFiles : null
         });
       });
@@ -1551,7 +1637,8 @@ async function exportCurrentProjectZip() {
         x: p.x, y: p.y, position: { x: p.x, y: p.y }, size: { width: p.width || 1, height: p.height || 1 },
         memo: p.memo || '', facilityType: p.facilityType || '', additionalTypes: p.additionalTypes || [],
         numTextId: p.numTextId || null, specTextId: p.specTextId || null, specTextIds: p.specTextIds || null,
-        isTextOnly: p.isTextOnly === true, createdAt: p.createdAt || '', subPhotos: [], subPhotoFiles: []
+        isTextOnly: p.isTextOnly === true, targetGroupKey: p.targetGroupKey || null,
+        createdAt: p.createdAt || '', subPhotos: [], subPhotoFiles: []
       });
     }
   });
@@ -1610,6 +1697,14 @@ async function exportCurrentProjectZip() {
 }
 
 function showFileList() {
+  resetLastSpecs();
+  surveyedGroupCounts = {};
+  dxfGroupFeaturesMap = {};
+  dxfRawGroupMap = {};
+  dxfRawFeaturesSource = [];
+  dxfGoogleFeaturesSource = [];
+  spatialIndex = null;
+  spatialIndexOversize = [];
   if (typeof localStorage !== 'undefined') {
     localStorage.removeItem('dmap:lastDxfFile');
   }
@@ -1860,10 +1955,11 @@ function parseDxfTextAndBuildRefs(text) {
 }
 
 /**
- * 파싱 결과를 전역에 반영하고 뷰어·지도·마커를 갱신. (로드 플로우 공통)
+ * 파싱 결과를 전역에 반영하고 뷰어·지도·마커를 갱신. (로드 플로우 공통, fromCache=true일 때 불필요한 캐시 재저장 생략)
  */
-function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile) {
+function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile, fromCache) {
   try {
+    resetLastSpecs();
     dxfData = dxfDataResult;
     dxfImageRefs = imageRefsWithFile;
     dxfFileName = dxfFileFullName = dxfFileNameStr;
@@ -1872,7 +1968,7 @@ function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile) {
       localStorage.setItem('dmap:lastDxfFile', dxfFileNameStr);
     }
 
-    if (window.localStore && window.localStore.saveDxfCache) {
+    if (!fromCache && window.localStore && window.localStore.saveDxfCache) {
       window.localStore.saveDxfCache(dxfFileNameStr, dxfDataResult, imageRefsWithFile.map(function (r) {
         return { id: r.id, x: r.x, y: r.y, fileName: r.fileName };
       })).catch(function (err) {
@@ -1936,32 +2032,129 @@ function checkPromptStorageFolder() {
   openStorageSetupModal({ onDrawingOpen: true });
 }
 
-function parseDxfWithWorker(text) {
+// ==========================================
+// [공유 백그라운드 워커 재사용 풀 - 매 촬영/파싱마다 새 워커 생성·파괴 방지 및 60초 유휴 시 메모리 반납]
+// ==========================================
+var _sharedDxfWorker = null;
+var _workerReqSeq = 0;
+var _workerPendingMap = {};
+var _workerIdleTimer = null;
+var WORKER_IDLE_TIMEOUT_MS = 60000;
+
+function _scheduleSharedWorkerIdleCleanup() {
+  if (_workerIdleTimer) {
+    clearTimeout(_workerIdleTimer);
+    _workerIdleTimer = null;
+  }
+  if (Object.keys(_workerPendingMap).length > 0) return;
+  _workerIdleTimer = setTimeout(function () {
+    _workerIdleTimer = null;
+    if (_sharedDxfWorker && Object.keys(_workerPendingMap).length === 0) {
+      try { _sharedDxfWorker.terminate(); } catch (e) {}
+      _sharedDxfWorker = null;
+    }
+  }, WORKER_IDLE_TIMEOUT_MS);
+}
+
+function _failAllPendingWorkerTasks(err) {
+  var pending = _workerPendingMap;
+  _workerPendingMap = {};
+  if (_sharedDxfWorker) {
+    try { _sharedDxfWorker.terminate(); } catch (e) {}
+    _sharedDxfWorker = null;
+  }
+  if (_workerIdleTimer) {
+    clearTimeout(_workerIdleTimer);
+    _workerIdleTimer = null;
+  }
+  Object.keys(pending).forEach(function (k) {
+    var entry = pending[k];
+    if (entry) {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.reject(err);
+    }
+  });
+}
+
+function _getOrCreateSharedWorker() {
+  if (_sharedDxfWorker) return _sharedDxfWorker;
+  if (typeof Worker === 'undefined') return null;
+  try {
+    var w = new Worker('dxf-worker.js');
+    w.onmessage = function (e) {
+      var data = e.data || {};
+      var id = data.reqId;
+      var entry = id != null ? _workerPendingMap[id] : null;
+      if (!entry) return;
+      delete _workerPendingMap[id];
+      if (entry.timer) clearTimeout(entry.timer);
+      _scheduleSharedWorkerIdleCleanup();
+      if (data.error) {
+        entry.reject(new Error(data.error));
+      } else {
+        entry.resolve(data);
+      }
+    };
+    w.onerror = function (err) {
+      _failAllPendingWorkerTasks(new Error((err && err.message) || '워커 실행 오류'));
+    };
+    _sharedDxfWorker = w;
+    return w;
+  } catch (createErr) {
+    _sharedDxfWorker = null;
+    return null;
+  }
+}
+
+function postWorkerTask(payload, timeoutMs) {
   return new Promise(function (resolve, reject) {
-    if (typeof Worker === 'undefined') {
+    var worker = _getOrCreateSharedWorker();
+    if (!worker) {
+      reject(new Error('Web Worker를 사용할 수 없습니다.'));
+      return;
+    }
+    if (_workerIdleTimer) {
+      clearTimeout(_workerIdleTimer);
+      _workerIdleTimer = null;
+    }
+    var reqId = ++_workerReqSeq;
+    var timer = null;
+    if (timeoutMs && timeoutMs > 0) {
+      timer = setTimeout(function () {
+        if (_workerPendingMap[reqId]) {
+          delete _workerPendingMap[reqId];
+          _scheduleSharedWorkerIdleCleanup();
+          reject(new Error('워커 작업 제한시간 초과'));
+        }
+      }, timeoutMs);
+    }
+    _workerPendingMap[reqId] = { resolve: resolve, reject: reject, timer: timer };
+    try {
+      worker.postMessage(Object.assign({}, payload, { reqId: reqId }));
+    } catch (postErr) {
+      if (timer) clearTimeout(timer);
+      delete _workerPendingMap[reqId];
+      _scheduleSharedWorkerIdleCleanup();
+      reject(postErr);
+    }
+  });
+}
+
+function parseDxfWithWorker(text) {
+  if (typeof Worker === 'undefined') {
+    return new Promise(function (resolve, reject) {
       try {
-        var res = parseDxfTextAndBuildRefs(text);
-        resolve(res);
+        resolve(parseDxfTextAndBuildRefs(text));
       } catch (err) {
         reject(err);
       }
-      return;
-    }
-    
-    var worker = new Worker('dxf-worker.js');
-    worker.onmessage = function (e) {
-      if (e.data.error) {
-        reject(new Error(e.data.error));
-      } else if (e.data.type === 'parse_dxf_success') {
-        resolve({ dxfData: e.data.dxfData, rawImageRefs: e.data.rawImageRefs });
-      }
-      worker.terminate();
-    };
-    worker.onerror = function (err) {
-      reject(err);
-      worker.terminate();
-    };
-    worker.postMessage({ type: 'parse_dxf', text: text });
+    });
+  }
+  return postWorkerTask({ type: 'parse_dxf', text: text }, 45000).then(function (data) {
+    return { dxfData: data.dxfData, rawImageRefs: data.rawImageRefs };
+  }).catch(function (wErr) {
+    console.warn('[parseDxfWithWorker] 워커 실패, 메인 스레드 폴백 실행:', wErr);
+    return parseDxfTextAndBuildRefs(text);
   });
 }
 
@@ -1973,7 +2166,7 @@ function readAndParseDxfFromFolder(dxfFile, fileMapByBasename) {
         var matched = fileMapByBasename[base] || fileMapByBasename[(r.fileName || '').toLowerCase()];
         return { id: 'dxfimg-' + idx, x: r.x, y: r.y, fileName: r.fileName, file: matched || null };
       });
-      applyDxfLoadResult(dxfFile.name, result.dxfData, imageRefsWithFile);
+      applyDxfLoadResult(dxfFile.name, result.dxfData, imageRefsWithFile, false);
     }).catch(function (err) {
       console.error('DXF 로드 오류:', err);
       alert('DXF 파일을 여는데 실패했습니다: ' + (err.message || err));
@@ -2006,7 +2199,7 @@ function loadDxfFromFolder(files) {
   });
   showLoading(true);
 
-  // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈
+  // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈 (불필요한 캐시 중복 재저장 생략!)
   if (window.localStore && typeof window.localStore.loadProject === 'function') {
     window.localStore.loadProject(dxfFile.name).then(function (project) {
       if (project && project.dxfData && project.dxfData.entities && project.dxfData.entities.length > 0) {
@@ -2016,7 +2209,7 @@ function loadDxfFromFolder(files) {
           return { id: 'dxfimg-' + idx, x: r.x, y: r.y, fileName: r.fileName, file: matched || null };
         });
         showToast('⚡ 저장된 도면 캐시로 즉시 로드되었습니다.');
-        applyDxfLoadResult(dxfFile.name, project.dxfData, cachedRefs);
+        applyDxfLoadResult(dxfFile.name, project.dxfData, cachedRefs, true);
         return;
       }
       readAndParseDxfFromFolder(dxfFile, fileMapByBasename);
@@ -2034,7 +2227,7 @@ function readAndParseSingleDxf(file) {
       var imageRefsWithFile = result.rawImageRefs.map(function (r, idx) {
         return { id: 'dxfimg-' + idx, x: r.x, y: r.y, fileName: r.fileName, file: null };
       });
-      applyDxfLoadResult(file.name, result.dxfData, imageRefsWithFile);
+      applyDxfLoadResult(file.name, result.dxfData, imageRefsWithFile, false);
     }).catch(function (err) {
       console.error('DXF 로드 오류:', err);
       alert('DXF 파일을 여는데 실패했습니다: ' + (err.message || err));
@@ -2052,7 +2245,7 @@ function loadDxfFile(file) {
   lastLoadedInputFolderName = '';
   showLoading(true);
 
-  // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈
+  // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈 (불필요한 캐시 중복 재저장 생략!)
   if (window.localStore && typeof window.localStore.loadProject === 'function') {
     window.localStore.loadProject(file.name).then(function (project) {
       if (project && project.dxfData && project.dxfData.entities && project.dxfData.entities.length > 0) {
@@ -2060,7 +2253,7 @@ function loadDxfFile(file) {
           return { id: 'dxfimg-' + idx, x: r.x, y: r.y, fileName: r.fileName, file: null };
         });
         showToast('⚡ 저장된 도면 캐시로 즉시 로드되었습니다.');
-        applyDxfLoadResult(file.name, project.dxfData, cachedRefs);
+        applyDxfLoadResult(file.name, project.dxfData, cachedRefs, true);
         return;
       }
       readAndParseSingleDxf(file);
@@ -2083,6 +2276,240 @@ var dxfTextVisible = true;
 // 빨간원(촬영 사진)·파란원(참조 이미지) 표시 여부
 var photoMarkersVisible = true;
 var dxfImageMarkersVisible = true;
+// [V03 방안 A] 조사완료 도면(블록·폴리선) 및 마커 옅은 회색 표시 토글 + O(1) 핀셋 그룹 색인/참조 카운트
+var surveyedGrayVisible = typeof localStorage !== 'undefined' ? (localStorage.getItem('dmap:surveyedGray') !== 'false') : true;
+var dxfRawFeaturesSource = []; // 순수 경량 GeoJSON 피처 배열 (초기 일괄 지도 객체 생성 없이 지연 생성)
+var dxfRawGroupMap = {}; // groupKey -> rawFeature[] (전체 도면 그룹 즉시 색인)
+var dxfGroupFeaturesMap = {}; // groupKey ('insert_15' | 'ent_42') -> 실체화된 google.maps.Data.Feature[]
+var surveyedGroupCounts = {}; // groupKey -> 연결된 마커 개수 (참조 카운트)
+var _detachedDataFactory = null; // 화면 밖 근접 탐색용 초경량 오프스크린 Feature 생성기
+
+function computeRawFeatureGroupKey(rawFeat, idx) {
+  if (!rawFeat) return null;
+  if (rawFeat.id != null) {
+    var sId = String(rawFeat.id);
+    if (sId.indexOf('insert_') === 0) {
+      var secondUnderscore = sId.indexOf('_', 7);
+      return secondUnderscore > 7 ? sId.substring(0, secondUnderscore) : sId;
+    }
+    return 'ent_' + sId;
+  }
+  return idx != null ? ('_idx_' + idx) : null;
+}
+
+function registerMaterializedFeature(rawFeat, gFeat) {
+  if (!rawFeat || !gFeat) return gFeat;
+  if (rawFeat._gFeature) return rawFeat._gFeature;
+  rawFeat._gFeature = gFeat;
+  if (gFeat.getId && gFeat.getId() == null && rawFeat._rawIdx != null) {
+    gFeat.setProperty('_dxfFeatIdx', rawFeat._rawIdx);
+  }
+  var gKey = rawFeat._groupKey || getFeatureGroupKey(gFeat);
+  if (gKey) {
+    gFeat.setProperty('_groupKey', gKey);
+    if (!dxfGroupFeaturesMap[gKey]) dxfGroupFeaturesMap[gKey] = [];
+    dxfGroupFeaturesMap[gKey].push(gFeat);
+  }
+  dxfGoogleFeaturesSource.push(gFeat);
+  return gFeat;
+}
+
+function ensureRawFeatureMaterializedOffMap(rawFeat) {
+  if (!rawFeat) return null;
+  if (rawFeat._gFeature) return rawFeat._gFeature;
+  if (typeof google === 'undefined' || !google.maps || !google.maps.Data) return null;
+  try {
+    if (!_detachedDataFactory) {
+      _detachedDataFactory = new google.maps.Data();
+    }
+    var added = _detachedDataFactory.addGeoJson({ type: 'FeatureCollection', features: [rawFeat] });
+    if (added && added.length > 0) {
+      var gFeat = added[0];
+      _detachedDataFactory.remove(gFeat);
+      return registerMaterializedFeature(rawFeat, gFeat);
+    }
+  } catch (e) {}
+  return null;
+}
+
+function getFeatureGroupKey(feature) {
+  if (!feature) return null;
+  if (feature.getProperty) {
+    var cached = feature.getProperty('_groupKey');
+    if (cached) return cached;
+  }
+  var rawId = feature.getId ? feature.getId() : null;
+  if (rawId != null) {
+    var sId = String(rawId);
+    if (sId.indexOf('insert_') === 0) {
+      var secondUnderscore = sId.indexOf('_', 7);
+      return secondUnderscore > 7 ? sId.substring(0, secondUnderscore) : sId;
+    }
+    return 'ent_' + sId;
+  }
+  var idx = feature.getProperty ? feature.getProperty('_dxfFeatIdx') : null;
+  return idx != null ? ('_idx_' + idx) : null;
+}
+
+function isStandaloneDxfTextFeature(feature) {
+  if (!feature || !feature.getGeometry) return false;
+  var geom = feature.getGeometry();
+  if (!geom || !geom.getType || geom.getType() !== 'Point') return false;
+  var gKey = getFeatureGroupKey(feature);
+  if (gKey && gKey.indexOf('insert_') === 0) return false;
+  if (feature.getProperty && feature.getProperty('blockName')) return false;
+  var txt = feature.getProperty ? feature.getProperty('text') : null;
+  return txt != null && String(txt).trim() !== '';
+}
+
+function isSatelliteOrDarkMap() {
+  return currentMapType === 'satellite' || currentMapType === '브이월드영상' || currentMapType === 'hybrid';
+}
+
+function buildSurveyedFeatureStyle(feature) {
+  var geom = feature && feature.getGeometry && feature.getGeometry();
+  var geomType = geom && geom.getType ? geom.getType() : '';
+  if (geomType === 'Point') {
+    if (!dxfTextVisible) return { visible: false, clickable: false };
+    return {
+      icon: getDxfTextGrayCircleIcon(),
+      clickable: false
+    };
+  }
+  var isDark = isSatelliteOrDarkMap();
+  var grayHex = isDark ? '#94A3B8' : '#C5CCD6';
+  var thick = feature && feature.getProperty ? feature.getProperty('thick') : false;
+  return {
+    strokeColor: grayHex,
+    strokeWeight: thick ? 2.5 : 1,
+    strokeOpacity: isDark ? 0.78 : 0.65,
+    fillColor: grayHex,
+    fillOpacity: isDark ? 0.06 : 0.04,
+    clickable: false
+  };
+}
+
+// [O(1) 핀셋 스타일 갱신] 전체 도면 리렌더링 없이 해당 블록/폴리선 그룹 조각들만 0.001초 즉시 변경·복구
+function applySingleGroupStyleOnMap(groupKey) {
+  if (!groupKey || !map || !map.data || !dxfGroupFeaturesMap) return;
+  var list = dxfGroupFeaturesMap[groupKey];
+  if (!list || list.length === 0) return;
+  var shouldGray = surveyedGrayVisible && (surveyedGroupCounts[groupKey] > 0);
+  for (var i = 0; i < list.length; i++) {
+    var f = list[i];
+    if (!f) continue;
+    try {
+      if (shouldGray) {
+        map.data.overrideStyle(f, buildSurveyedFeatureStyle(f));
+      } else {
+        map.data.revertStyle(f);
+      }
+    } catch (e) {}
+  }
+}
+
+// 토글 스위치 전환·배경지도 변경·초기 로드·전체 삭제 시 일괄 동기화
+function refreshAllSurveyedStylesOnMap() {
+  if (!map || !map.data) return;
+  try {
+    map.data.revertStyle();
+    var st = map.data.getStyle();
+    if (st) map.data.setStyle(st);
+  } catch (e) {}
+}
+
+// 과거 저장 마커(객체 고유번호 미보유) 복원용 무오차(2cm 이내) 정밀 일치 탐색기
+function findExactGroupKeyAtDxf(x, y) {
+  if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y)) return null;
+  var ll = dxfToLatLng(x, y);
+  if (!ll || typeof google === 'undefined' || !google.maps) return null;
+  var targetLatLng = new google.maps.LatLng(ll.lat, ll.lng);
+  var cands = findNearbyFacilities(targetLatLng, 0.05);
+  if (!cands || cands.length === 0) return null;
+
+  // 1순위: 블록 삽입점(blockInsertX, blockInsertY) 정확 일치 (2cm 이내)
+  var bestBlockKey = null;
+  var bestBlockDist = Infinity;
+  for (var i = 0; i < cands.length; i++) {
+    var item = cands[i];
+    if (item && item.bx != null && item.by != null && item.feature) {
+      var dBlock = Math.hypot(item.bx - x, item.by - y);
+      if (dBlock <= 0.02 && dBlock < bestBlockDist) {
+        var bKey = getFeatureGroupKey(item.feature);
+        if (bKey) {
+          bestBlockDist = dBlock;
+          bestBlockKey = bKey;
+        }
+      }
+    }
+  }
+  if (bestBlockKey) return bestBlockKey;
+
+  // 2순위: 폴리선/도형 선분 위 정확 일치 (2cm 이내, 순수 DXF 문자 제외)
+  for (var j = 0; j < cands.length; j++) {
+    var pItem = cands[j];
+    if (!pItem || !pItem.feature || isStandaloneDxfTextFeature(pItem.feature)) continue;
+    if (pItem.distance <= 0.02) {
+      var pKey = getFeatureGroupKey(pItem.feature);
+      if (pKey) return pKey;
+    }
+  }
+  return null;
+}
+
+function registerPhotoSurveyGroup(photo, skipMapApply) {
+  if (!photo) return;
+  if (photo._registeredGroupKey) {
+    unregisterPhotoSurveyGroup(photo, skipMapApply);
+  }
+  var gKey = photo.targetGroupKey || null;
+  var hasRawGroups = dxfRawGroupMap && Object.keys(dxfRawGroupMap).length > 0;
+  if (!gKey || (hasRawGroups && !dxfRawGroupMap[gKey])) {
+    gKey = findExactGroupKeyAtDxf(photo.x, photo.y);
+    if (gKey) photo.targetGroupKey = gKey;
+  }
+  if (!gKey) return;
+  photo._registeredGroupKey = gKey;
+  var prev = surveyedGroupCounts[gKey] || 0;
+  surveyedGroupCounts[gKey] = prev + 1;
+  if (!skipMapApply && prev === 0) {
+    applySingleGroupStyleOnMap(gKey);
+  }
+}
+
+function unregisterPhotoSurveyGroup(photo, skipMapApply) {
+  if (!photo) return;
+  var gKey = photo._registeredGroupKey || photo.targetGroupKey || null;
+  photo._registeredGroupKey = null;
+  if (!gKey || !surveyedGroupCounts[gKey]) return;
+  surveyedGroupCounts[gKey] -= 1;
+  if (surveyedGroupCounts[gKey] <= 0) {
+    delete surveyedGroupCounts[gKey];
+    if (!skipMapApply) {
+      applySingleGroupStyleOnMap(gKey);
+    }
+  }
+}
+
+function rebuildSurveyedGroupsFromPhotos(skipMapRefresh) {
+  surveyedGroupCounts = {};
+  (photos || []).forEach(function (p) {
+    if (!p) return;
+    p._registeredGroupKey = null;
+    registerPhotoSurveyGroup(p, true);
+  });
+  if (!skipMapRefresh) {
+    refreshAllSurveyedStylesOnMap();
+  }
+}
+
+function clearAllSurveyedGroups() {
+  surveyedGroupCounts = {};
+  (photos || []).forEach(function (p) {
+    if (p) p._registeredGroupKey = null;
+  });
+  refreshAllSurveyedStylesOnMap();
+}
 
 function getDxfTextGreenCircleIcon() {
   if (dxfTextGreenCircleIcon) return dxfTextGreenCircleIcon;
@@ -2116,18 +2543,65 @@ var spatialIndexCellSize = 0.0005; // ~50m 격자 크기
 var SPATIAL_MAX_CELL_LOOP = 200000;
 var spatialIndexOversize = []; // 비정상적으로 큰 단일 피처(격자에 넣으면 멈출 수 있는 것)
 
+// 순수 GeoJSON 피처 좌표 배열에서 직접 바운딩 박스 및 도형 크기(_spanDeg) 고속 산출 (Google Maps 객체 생성 비용 0)
+function getRawFeatureLatLngBounds(rawFeat) {
+  if (!rawFeat) return null;
+  if (rawFeat._bounds) return rawFeat._bounds;
+  var geom = rawFeat.geometry;
+  if (!geom || !geom.type || !geom.coordinates) return null;
+  var gType = geom.type;
+  var coords = geom.coordinates;
+  var minLat = Infinity, maxLat = -Infinity;
+  var minLng = Infinity, maxLng = -Infinity;
+
+  if (gType === 'Point') {
+    var lng0 = coords[0], lat0 = coords[1];
+    if (!isFinite(lat0) || !isFinite(lng0)) return null;
+    minLat = maxLat = lat0;
+    minLng = maxLng = lng0;
+  } else if (gType === 'LineString') {
+    for (var i = 0; i < coords.length; i++) {
+      var c = coords[i];
+      if (!c) continue;
+      var lng = c[0], lat = c[1];
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+    }
+  } else if (gType === 'Polygon' && coords[0]) {
+    var ring = coords[0];
+    for (var j = 0; j < ring.length; j++) {
+      var rc = ring[j];
+      if (!rc) continue;
+      var rlng = rc[0], rlat = rc[1];
+      if (rlat < minLat) minLat = rlat;
+      if (rlat > maxLat) maxLat = rlat;
+      if (rlng < minLng) minLng = rlng;
+      if (rlng > maxLng) maxLng = rlng;
+    }
+  } else {
+    return null;
+  }
+
+  if (!isFinite(minLat) || !isFinite(minLng)) return null;
+  var b = { minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng };
+  rawFeat._bounds = b;
+  rawFeat._spanDeg = Math.max(maxLat - minLat, maxLng - minLng);
+  return b;
+}
+
 function buildSpatialIndex() {
   spatialIndex = {};
   spatialIndexOversize = [];
-  if (!dxfGoogleFeaturesSource || dxfGoogleFeaturesSource.length === 0) return;
+  if (!dxfRawFeaturesSource || dxfRawFeaturesSource.length === 0) return;
   
-  dxfGoogleFeaturesSource.forEach(function (feature) {
-    // 구글 API가 정상 생성한 데이터이므로 getGeometry()가 100% 보장됨
-    var geom = feature.getGeometry && feature.getGeometry();
-    if (!geom || !geom.getType) return;
+  for (var i = 0; i < dxfRawFeaturesSource.length; i++) {
+    var rawFeat = dxfRawFeaturesSource[i];
+    if (!rawFeat || !rawFeat.geometry) continue;
     
-    var bounds = getFeatureLatLngBounds(feature);
-    if (!bounds) return;
+    var bounds = getRawFeatureLatLngBounds(rawFeat);
+    if (!bounds) continue;
     
     var startLatCell = Math.floor(bounds.minLat / spatialIndexCellSize);
     var endLatCell = Math.floor(bounds.maxLat / spatialIndexCellSize);
@@ -2136,26 +2610,26 @@ function buildSpatialIndex() {
     
     // 단일 피처가 비정상적으로 넓은 범위라면 격자에 넣지 않고 별도 목록으로 관리
     if ((endLatCell - startLatCell + 1) * (endLngCell - startLngCell + 1) > SPATIAL_MAX_CELL_LOOP) {
-      spatialIndexOversize.push(feature);
-      return;
+      spatialIndexOversize.push(rawFeat);
+      continue;
     }
     
     for (var latCell = startLatCell; latCell <= endLatCell; latCell++) {
       for (var lngCell = startLngCell; lngCell <= endLngCell; lngCell++) {
         var key = latCell + ',' + lngCell;
         if (!spatialIndex[key]) spatialIndex[key] = [];
-        spatialIndex[key].push(feature);
+        spatialIndex[key].push(rawFeat);
       }
     }
-  });
+  }
 }
 
 var _dynamicMapRafId = null;
 var _lastDynamicCenter = null;
 
-// 지도의 스크롤/줌 상태에 맞춰 현재 화면 영역 바깥의 도면선들을 지우고, 화면 내부 선들만 동적으로 주입
+// [2단계 초고속 지연 생성 & 다단계 LOD] 화면에 실제로 들어온 격자의 도면 선만 그때그때 Google Feature로 생성하여 주입
 function updateDynamicMapData() {
-  if (!map || !dxfGoogleFeaturesSource || !spatialIndex) return;
+  if (!map || !dxfRawFeaturesSource || !spatialIndex) return;
 
   var zoom = map.getZoom();
   
@@ -2180,8 +2654,7 @@ function updateDynamicMapData() {
   var startLngCell = Math.floor(sw.lng() / spatialIndexCellSize) - bufferCells;
   var endLngCell = Math.floor(ne.lng() / spatialIndexCellSize) + bufferCells;
 
-  // 피처 고유 식별자 헬퍼 (getId가 없으면 _dxfFeatIdx 속성을 폴백)
-  function getFid(feature) {
+  function getGFeatureFid(feature) {
     var id = feature.getId();
     if (id != null) return 'id_' + id;
     var idx = feature.getProperty('_dxfFeatIdx');
@@ -2189,27 +2662,32 @@ function updateDynamicMapData() {
     return null;
   }
 
-  // 1. 현재 화면 바운더리(+여유 마진)에 포함된 격자 셀들만 뒤져서 대상 피처 고유 맵 수집
-  var visibleFeaturesMap = {};
-  var isLowZoom = (zoom < 14);
+  // 1. 현재 화면 바운더리(+여유 마진) 격자 셀에서 표시 대상 경량 GeoJSON 수집 + 원거리 축소 자동 간소화(LOD)
+  var visibleRawMap = {};
+  var isVeryLowZoom = (zoom < 14);
+  var isMidLowZoom = (zoom >= 14 && zoom < 16);
 
-  function collectCellFeatures(cellFeatures) {
-    cellFeatures.forEach(function (feature) {
-      // LOD: 축소 상태(zoom < 14)에서는 텍스트 포인트 등 미세 피처 제외하고 주요 선형만 표시
-      if (isLowZoom) {
-        var geom = feature.getGeometry && feature.getGeometry();
-        if (geom && geom.getType && geom.getType() === 'Point') return;
+  function collectCellFeatures(cellRawList) {
+    for (var i = 0; i < cellRawList.length; i++) {
+      var rf = cellRawList[i];
+      var gType = rf.geometry && rf.geometry.type;
+      if (isVeryLowZoom) {
+        // 초원거리(전체보기 등): 문자 Point 및 ~6m 미만 미세 기호·단편 생략 (주요 도로·폴리선은 100% 유지)
+        if (gType === 'Point') continue;
+        if (rf._spanDeg !== undefined && rf._spanDeg < 0.000055) continue;
+      } else if (isMidLowZoom) {
+        // 중원거리(zoom 14~15): zoom 14에서는 Point 생략, ~2.8m 미만 미세 블록 내부 잔선만 생략 (확대 즉시 100% 복원)
+        if (zoom < 15 && gType === 'Point') continue;
+        if (rf._isBlockPiece && rf._spanDeg !== undefined && rf._spanDeg < 0.000025) continue;
       }
-      var fid = getFid(feature);
-      if (fid != null) {
-        visibleFeaturesMap[fid] = feature;
+      if (rf._fid) {
+        visibleRawMap[rf._fid] = rf;
       }
-    });
+    }
   }
 
   var cellLoopCount = (endLatCell - startLatCell + 1) * (endLngCell - startLngCell + 1);
   if (cellLoopCount <= SPATIAL_MAX_CELL_LOOP) {
-    // 일반적인 경우: 화면 범위의 모든 셀을 직접 조회 (기존 동작 그대로)
     for (var latCell = startLatCell; latCell <= endLatCell; latCell++) {
       for (var lngCell = startLngCell; lngCell <= endLngCell; lngCell++) {
         var key = latCell + ',' + lngCell;
@@ -2218,7 +2696,6 @@ function updateDynamicMapData() {
       }
     }
   } else {
-    // [안전장치] 화면 범위가 매우 넓은 경우(전국 단위 축소 등): 실제로 존재하는 셀만 순회 (결과는 동일)
     Object.keys(spatialIndex).forEach(function (k) {
       var comma = k.indexOf(',');
       var la = parseInt(k.substring(0, comma), 10);
@@ -2228,34 +2705,73 @@ function updateDynamicMapData() {
       }
     });
   }
-  // 비정상적으로 큰 단일 피처는 항상 표시 대상에 포함
   if (spatialIndexOversize && spatialIndexOversize.length > 0) {
     collectCellFeatures(spatialIndexOversize);
   }
 
-  // 2. 현재 지도 위에 있는 피처 스캔 — 화면(+버퍼) 밖 피처는 제거 대상으로 수집
+  // 2. 현재 지도 위에 있는 피처 스캔 — 화면(+버퍼) 밖 또는 현재 줌 LOD 제외 피처 제거
   var currentFeaturesOnMap = {};
   var toRemove = [];
   map.data.forEach(function (feature) {
-    var fid = getFid(feature);
+    var fid = getGFeatureFid(feature);
     if (fid != null) {
       currentFeaturesOnMap[fid] = feature;
-      if (!visibleFeaturesMap[fid]) {
+      if (!visibleRawMap[fid]) {
         toRemove.push(feature);
       }
     }
   });
-  // forEach 완료 후 안전하게 제거
-  toRemove.forEach(function (feature) {
-    map.data.remove(feature);
-  });
+  for (var r = 0; r < toRemove.length; r++) {
+    map.data.remove(toRemove[r]);
+  }
 
-  // 3. 화면 바운더리 내부로 들어왔으나 아직 지도에 안 실린 피처 신규 주입
-  Object.keys(visibleFeaturesMap).forEach(function (fid) {
-    if (!currentFeaturesOnMap[fid]) {
-      map.data.add(visibleFeaturesMap[fid]);
+  // 3. 화면 내부 피처 주입 (이미 생성된 Google Feature는 즉시 재사용, 처음 화면에 진입한 피처만 지연 일괄 생성!)
+  var toMaterialize = [];
+  var fids = Object.keys(visibleRawMap);
+  for (var v = 0; v < fids.length; v++) {
+    var fidKey = fids[v];
+    if (currentFeaturesOnMap[fidKey]) continue;
+    var rawItem = visibleRawMap[fidKey];
+    if (rawItem._gFeature) {
+      map.data.add(rawItem._gFeature);
+    } else {
+      toMaterialize.push(rawItem);
     }
-  });
+  }
+
+  if (toMaterialize.length > 0) {
+    try {
+      var addedList = map.data.addGeoJson({ type: 'FeatureCollection', features: toMaterialize }) || [];
+      if (addedList.length === toMaterialize.length) {
+        for (var mIdx = 0; mIdx < addedList.length; mIdx++) {
+          registerMaterializedFeature(toMaterialize[mIdx], addedList[mIdx]);
+        }
+      } else {
+        // 개수 불일치 예외 시 ID 기반 안전 매칭
+        var rawById = {};
+        for (var a = 0; a < toMaterialize.length; a++) {
+          rawById[toMaterialize[a]._fid] = toMaterialize[a];
+        }
+        for (var b = 0; b < addedList.length; b++) {
+          var af = addedList[b];
+          var afFid = getGFeatureFid(af);
+          if (afFid && rawById[afFid]) {
+            registerMaterializedFeature(rawById[afFid], af);
+          }
+        }
+      }
+    } catch (batchErr) {
+      // 일부 비정상 도형이 섞여 일괄 추가 실패 시 개별 안전 주입
+      for (var s = 0; s < toMaterialize.length; s++) {
+        try {
+          var singleAdded = map.data.addGeoJson({ type: 'FeatureCollection', features: [toMaterialize[s]] });
+          if (singleAdded && singleAdded.length > 0) {
+            registerMaterializedFeature(toMaterialize[s], singleAdded[0]);
+          }
+        } catch (ign) {}
+      }
+    }
+  }
 }
 
 /** 드래그/화면 이동 중 부드러운 도면 갱신 스케줄러 (rAF 스로틀링 & 거리 필터링) */
@@ -2310,53 +2826,60 @@ function getFeatureLatLngBounds(feature) {
 
 function applyDxfToMap() {
   if (!map || !dxfData || !window.DxfToGeoJSON) return;
-  spatialIndex = null; // 공간 인덱스 리셋
-  dxfGoogleFeaturesSource = []; // 피처 캐시 초기화
+  spatialIndex = null;
+  spatialIndexOversize = [];
+  dxfRawFeaturesSource = [];
+  dxfRawGroupMap = {};
+  dxfGoogleFeaturesSource = [];
+  dxfGroupFeaturesMap = {};
   
   try {
-    // 1) DXF → GeoJSON 변환
+    // 1) DXF → 순수 경량 GeoJSON 변환
     var geoJson = window.DxfToGeoJSON.dxfToGeoJSON(dxfData);
     
     // 2) 기존 맵 데이터 초기 청소
+    map.data.revertStyle();
     map.data.forEach(function (feature) { map.data.remove(feature); });
     
     if (geoJson.features && geoJson.features.length > 0) {
-      // 3) 구글 Maps API 피처 인스턴스 획득 (에러 발생 시 개별 필터링 폴백)
-      var importedFeatures = [];
-      try {
-        importedFeatures = map.data.addGeoJson(geoJson) || [];
-      } catch (geoErr) {
-        console.warn('일괄 GeoJSON 주입 오류 발생, 안전 개별 주입 진행:', geoErr);
-        importedFeatures = [];
-        (geoJson.features || []).forEach(function (f) {
-          try {
-            var single = map.data.addGeoJson({ type: 'FeatureCollection', features: [f] });
-            if (single && single.length > 0) {
-              importedFeatures.push(single[0]);
-            }
-          } catch (ign) {}
-        });
+      // 3) [2단계 핵심] 수만 개 전체 addGeoJson 일괄 주입·삭제를 완전히 생략하고 경량 메타·그룹 색인만 즉시 구축 (<5ms)
+      dxfRawFeaturesSource = geoJson.features;
+      for (var idx = 0; idx < dxfRawFeaturesSource.length; idx++) {
+        var rf = dxfRawFeaturesSource[idx];
+        if (!rf) continue;
+        if (!rf.properties) rf.properties = {};
+        rf._rawIdx = idx;
+        rf._fid = (rf.id != null) ? ('id_' + rf.id) : ('idx_' + idx);
+        var gKey = computeRawFeatureGroupKey(rf, idx);
+        rf._groupKey = gKey;
+        rf._isBlockPiece = !!(gKey && gKey.indexOf('insert_') === 0);
+        rf._gFeature = null;
+        rf.properties._dxfFeatIdx = idx;
+        if (gKey) {
+          rf.properties._groupKey = gKey;
+          if (!dxfRawGroupMap[gKey]) dxfRawGroupMap[gKey] = [];
+          dxfRawGroupMap[gKey].push(rf);
+        }
       }
       
-      // 4) 생산된 온전한 피처 인스턴스들을 전역 캐시에 보관 (인덱싱 및 culling용)
-      dxfGoogleFeaturesSource = importedFeatures || [];
-      
-      // 5) 피처에 고유 ID가 없는 경우 순번 ID를 강제 부여 (culling 동기화 핵심)
-      dxfGoogleFeaturesSource.forEach(function (feature, idx) {
-        if (feature.getId() == null) {
-          feature.setProperty('_dxfFeatIdx', idx);
-        }
-      });
-      
-      // 6) 공간 인덱스 구축
+      // 4) 순수 JS 좌표 배열 기반 초고속 공간 인덱스 구축
       try {
         buildSpatialIndex();
       } catch (idxErr) {
         console.warn('공간 인덱스 구축 오류:', idxErr);
       }
+
+      // 이미 로드된 마커가 있는 경우(좌표계 전환 등) 그룹 카운트 즉시 동기화
+      if (photos && photos.length > 0) {
+        rebuildSurveyedGroupsFromPhotos(true);
+      }
       
-      // 7) 지도 데이터 스타일 지정
+      // 5) 지도 데이터 스타일 지정 (화면 진입으로 지연 생성되는 피처도 조사완료 회색 즉시 반영)
       map.data.setStyle(function (feature) {
+        var gKey = getFeatureGroupKey(feature);
+        if (surveyedGrayVisible && gKey && surveyedGroupCounts[gKey] > 0 && !isStandaloneDxfTextFeature(feature)) {
+          return buildSurveyedFeatureStyle(feature);
+        }
         var geom = feature.getGeometry && feature.getGeometry();
         var geomType = geom && geom.getType ? geom.getType() : '';
         if (geomType === 'Point') {
@@ -2389,19 +2912,14 @@ function applyDxfToMap() {
         };
       });
       
-      // 8) 도면 외곽 바운더리 매핑
+      // 6) 도면 외곽 바운더리 매핑
       try {
         dxfBoundsLatLng = boundsFromGeoJSON(geoJson);
       } catch (bErr) {
         dxfBoundsLatLng = null;
       }
       
-      // 9) 지도에 방금 올린 피처를 일단 전부 제거 (culling이 화면 영역에 맞게 다시 주입)
-      dxfGoogleFeaturesSource.forEach(function (feature) {
-        try { map.data.remove(feature); } catch (e) {}
-      });
-      
-      // 10) 최초 1회 화면 영역 culling 렌더링 호출
+      // 7) 최초 1회 현재 화면 영역에 보이는 도면 선들만 지연 생성하여 주입
       try {
         updateDynamicMapData();
       } catch (dynErr) {
@@ -2471,8 +2989,11 @@ function deleteDataForProject() {
   fsDeletePromise.then(function () {
     return window.localStore.deleteProjectData(dxfFileFullName);
   }).then(function (deletedPhotoCount) {
+    resetLastSpecs();
     texts = [];
     photos = [];
+    syncGlobalCollections();
+    clearAllSurveyedGroups();
     
     // 사진번호 카운터 초기화 (도면 dmap:lastDxfFile는 유지하여 도면 보존)
     if (typeof localStorage !== 'undefined') {
@@ -2892,6 +3413,7 @@ function setMapType(type) {
     map.setOptions({ styles: [] });
     map.setMapTypeId(currentMapType);
   }
+  refreshAllSurveyedStylesOnMap();
   requestAnimationFrame(function () {
     google.maps.event.trigger(map, 'resize');
   });
@@ -3035,11 +3557,7 @@ function applyObjectVisibility() {
   if (textOverlay) {
     textOverlay.setMap(dxfTextVisible ? map : null);
   }
-  if (map && map.data) {
-    try {
-      map.data.setStyle(map.data.getStyle());
-    } catch (e) { /* no-op */ }
-  }
+  refreshAllSurveyedStylesOnMap();
 }
 
 function showObjectVisibilityModal() {
@@ -3047,10 +3565,12 @@ function showObjectVisibilityModal() {
   var redCb = document.getElementById('obj-vis-red');
   var blueCb = document.getElementById('obj-vis-blue');
   var textCb = document.getElementById('obj-vis-text');
+  var grayCb = document.getElementById('obj-vis-surveyed-gray');
   if (!modal || !redCb || !blueCb || !textCb) return;
   redCb.checked = photoMarkersVisible;
   blueCb.checked = dxfImageMarkersVisible;
   textCb.checked = dxfTextVisible;
+  if (grayCb) grayCb.checked = surveyedGrayVisible;
   modal.classList.add('active');
 }
 
@@ -3063,6 +3583,7 @@ function loadMetadataAndDisplay(dxfFile) {
   if (!window.localStore) return Promise.resolve();
   photos = [];
   texts = [];
+  syncGlobalCollections();
   clearPhotoMarkers();
   clearTextMarkers();
   return Promise.all([
@@ -3149,6 +3670,8 @@ function loadMetadataAndDisplay(dxfFile) {
               var mp = metaMap[lp.id];
               if (mp) {
                 if (!lp.fileName && mp.fileName) lp.fileName = mp.fileName;
+                if (!lp.targetGroupKey && mp.targetGroupKey) lp.targetGroupKey = mp.targetGroupKey;
+                if (lp.isTextOnly === undefined && mp.isTextOnly !== undefined) lp.isTextOnly = mp.isTextOnly;
                 if ((!lp.subPhotos || lp.subPhotos.length <= 1) && mp.subPhotos && mp.subPhotos.length > 1) {
                   lp.subPhotos = mp.subPhotos;
                 }
@@ -3196,6 +3719,7 @@ function loadMetadataAndDisplay(dxfFile) {
     loadedPhotos = cleanedLoadedPhotos;
 
     texts = project.texts || [];
+    syncGlobalCollections();
     loadedPhotos.forEach(function (p) {
       // subPhotos 복원: p.subPhotos가 없거나 1개뿐인데 p.subPhotoFiles에 더 많은 사진이 있는 경우 보정
       var sList = p.subPhotos;
@@ -3220,9 +3744,11 @@ function loadMetadataAndDisplay(dxfFile) {
         additionalTypes: p.additionalTypes || null,
         subPhotos: sList || null,
         subPhotoFiles: p.subPhotoFiles || (sList ? sList.map(function (s) { return s.fileName; }) : null),
-        isTextOnly: p.isTextOnly === true
+        isTextOnly: p.isTextOnly === true,
+        targetGroupKey: p.targetGroupKey || null
       });
     });
+    rebuildSurveyedGroupsFromPhotos();
     drawPhotoMarkers();
     drawTextMarkers();
   }).catch(function (err) {
@@ -3264,6 +3790,64 @@ function getPhotoIcon(color, sizePx) {
   };
   return photoIconCache[key];
 }
+
+// [V03 방안 A] 조사완료 마커 전용 옅은 회색 아이콘 (내부 연회색 #B8C0CC + 흰색 안쪽 테두리 + 진회색 바깥 윤곽선, 1회 캐시 재사용)
+function getSurveyedGrayPhotoIcon(sizePx) {
+  var key = 'surveyed_gray_a_' + sizePx;
+  if (photoIconCache[key]) return photoIconCache[key];
+  var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
+    '<circle cx="12" cy="12" r="10.5" fill="#64748B"/>' +
+    '<circle cx="12" cy="12" r="9.2" fill="#FFFFFF"/>' +
+    '<circle cx="12" cy="12" r="7.4" fill="#B8C0CC"/>' +
+    '</svg>';
+  photoIconCache[key] = {
+    url: 'data:image/svg+xml,' + encodeURIComponent(svg),
+    scaledSize: new google.maps.Size(sizePx, sizePx),
+    anchor: new google.maps.Point(sizePx / 2, sizePx / 2)
+  };
+  return photoIconCache[key];
+}
+
+function resolvePhotoMarkerIcon(p) {
+  if (surveyedGrayVisible) {
+    return getSurveyedGrayPhotoIcon(p && p.isTextOnly ? 16 : 12);
+  }
+  var isUploaded = !p || p.uploaded !== false;
+  var hasMemo = p && p.memo && String(p.memo).trim();
+  var markerColor;
+  var sizePx;
+  if (p && p.isTextOnly) {
+    markerColor = '#FF9500';
+    sizePx = 22;
+  } else if (p && (p.facilityType === '측구' || p.facilityType === '도로')) {
+    markerColor = '#FF0000';
+    sizePx = 14;
+  } else if (isUploaded) {
+    markerColor = hasMemo ? '#9B51E0' : '#008000';
+    sizePx = 12;
+  } else {
+    markerColor = '#00C853';
+    sizePx = 38;
+  }
+  return getPhotoIcon(markerColor, sizePx);
+}
+
+// 클러스터러 재구축(깜빡임·메모리 급증) 없이 기존 마커 외형만 0.01초 즉시 일괄 전환
+function refreshAllPhotoMarkerIcons() {
+  if (!photoMarkers || photoMarkers.length === 0) return;
+  var byId = {};
+  (photos || []).forEach(function (p) {
+    if (p && p.id != null) byId[String(p.id)] = p;
+  });
+  for (var i = 0; i < photoMarkers.length; i++) {
+    var m = photoMarkers[i];
+    if (!m || typeof m.setIcon !== 'function') continue;
+    var pObj = byId[String(m.photoId)];
+    if (pObj) {
+      m.setIcon(resolvePhotoMarkerIcon(pObj));
+    }
+  }
+}
 function showPhotoSelectBottomSheet(list) {
   var sheet = getEl('bottom-sheet-flow');
   var content = getEl('bottom-sheet-content');
@@ -3301,25 +3885,7 @@ function showPhotoSelectBottomSheet(list) {
 function createPhotoMarker(p) {
   var pos = dxfToLatLng(p.x, p.y);
   if (!pos) return null;
-  var isUploaded = p.uploaded !== false;
-  var hasMemo = p.memo && String(p.memo).trim();
-  var markerColor;
-  var sizePx;
-  if (p.isTextOnly) {
-    // [방안 2] 글자만 등록 시설물: 눈에 잘 띄는 주황색 원형 마커 (지름 22px)
-    markerColor = '#FF9500';
-    sizePx = 22;
-  } else if (p.facilityType === '측구' || p.facilityType === '도로') {
-    markerColor = '#FF0000';
-    sizePx = 14;
-  } else if (isUploaded) {
-    markerColor = hasMemo ? '#9B51E0' : '#008000';
-    sizePx = 12;
-  } else {
-    markerColor = '#00C853';
-    sizePx = 38;
-  }
-  var icon = getPhotoIcon(markerColor, sizePx);
+  var icon = resolvePhotoMarkerIcon(p);
   var m = new google.maps.Marker({
     position: pos,
     icon: icon,
@@ -3378,15 +3944,7 @@ function syncPhotoMarker(p) {
   var newPos = dxfToLatLng(p.x, p.y);
 
   if (existingMarker) {
-    var isUploaded = p.uploaded !== false;
-    var hasMemo = p.memo && String(p.memo).trim();
-    var markerColor = p.isTextOnly ? '#FF9500'
-      : (p.facilityType === '측구' || p.facilityType === '도로') ? '#FF0000'
-      : isUploaded ? (hasMemo ? '#9B51E0' : '#008000') : '#00C853';
-    var sizePx = p.isTextOnly ? 22
-      : (p.facilityType === '측구' || p.facilityType === '도로') ? 14
-      : isUploaded ? 12 : 38;
-    existingMarker.setIcon(getPhotoIcon(markerColor, sizePx));
+    existingMarker.setIcon(resolvePhotoMarkerIcon(p));
     existingMarker.setTitle(p.memo || (p.isTextOnly ? (p.facilityType + ' (글자등록 제원)') : (p.fileName || '사진')));
     if (newPos) existingMarker.setPosition(newPos);
   } else {
@@ -3437,71 +3995,137 @@ function showToast(message) {
   }, 2000);
 }
 
+// 텍스트 객체별 WGS84 LatLng 좌표 캐시 (수백 개 저장 시 proj4 반복 연산 원천 제거)
+function getCachedTextLatLng(t) {
+  if (!t) return null;
+  if (t._cachedLatLng && t._cachedX === t.x && t._cachedY === t.y && t._cachedCrs === currentCrs) {
+    return t._cachedLatLng;
+  }
+  var pos = dxfToLatLng(t.x, t.y);
+  if (!pos) return null;
+  t._cachedLatLng = new google.maps.LatLng(pos.lat, pos.lng);
+  t._cachedX = t.x;
+  t._cachedY = t.y;
+  t._cachedCrs = currentCrs;
+  return t._cachedLatLng;
+}
+
+// [2단계 초경량 부분 갱신] 사진 저장마다 수백 개 DOM 전체를 파괴·재생성하지 않고 변경·추가된 글자만 0.005초 증분 동기화
 function drawTextMarkers() {
+  if (!map || !window.DxfToGeoJSON || !texts || !texts.length) {
+    clearTextMarkers();
+    return;
+  }
+
+  if (textOverlay && textOverlay._ownerMap === map) {
+    textOverlay.textsArr = texts;
+    var wantMap = (typeof dxfTextVisible !== 'undefined' && !dxfTextVisible) ? null : map;
+    var curMap = textOverlay.getMap ? textOverlay.getMap() : null;
+    if (curMap !== wantMap) {
+      textOverlay.setMap(wantMap);
+    }
+    if (textOverlay.div && typeof textOverlay.syncTexts === 'function') {
+      textOverlay.syncTexts(texts);
+    }
+    return;
+  }
+
   clearTextMarkers();
-  if (!map || !window.DxfToGeoJSON || !texts.length) return;
+
   function TextOnlyOverlay(textsArr) {
     this.textsArr = textsArr;
+    this._ownerMap = map;
     this.div = null;
-    this.spans = []; // DOM 재사용을 위한 캐싱
-    this.setMap(map);
+    this.spans = [];
+    this.spanMap = {};
+    this.setMap((typeof dxfTextVisible !== 'undefined' && !dxfTextVisible) ? null : map);
   }
   TextOnlyOverlay.prototype = new google.maps.OverlayView();
+
+  TextOnlyOverlay.prototype.syncTexts = function (arr) {
+    if (!this.div) return;
+    var self = this;
+    var activeIds = {};
+    var list = arr || [];
+
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      if (!t || t.id == null) continue;
+      if (t.layer === '사진번호' && !showPhotoNumberToggle) continue;
+      if (t.layer !== '사진번호' && !showSpecTextToggle) continue;
+
+      var latLng = getCachedTextLatLng(t);
+      if (!latLng) continue;
+
+      var idKey = String(t.id);
+      activeIds[idKey] = true;
+      var dispText = (t.text || '').trim() || ' ';
+      var wantColor = (t.layer === '사진번호') ? '#007AFF' : '#FF3B30';
+      var existing = self.spanMap[idKey];
+
+      if (existing) {
+        if (existing._renderedText !== dispText) {
+          existing.textContent = dispText;
+          existing._renderedText = dispText;
+        }
+        if (existing._renderedColor !== wantColor) {
+          existing.style.color = wantColor;
+          existing._renderedColor = wantColor;
+        }
+        existing._latLng = latLng;
+      } else {
+        var span = document.createElement('span');
+        span.textContent = dispText;
+        span.style.cssText = 'position:absolute;font-size:12px;font-weight:bold;text-align:left;white-space:nowrap;pointer-events:auto;cursor:pointer;text-shadow:0 0 1px #fff, 0 0 2px #fff;left:0px;top:0px;transform:translate(-9999px, -9999px);';
+        span.style.color = wantColor;
+        span.setAttribute('data-text-id', idKey);
+        span._renderedText = dispText;
+        span._renderedColor = wantColor;
+        span._latLng = latLng;
+        span._offsetY = 0;
+        self.div.appendChild(span);
+        self.spanMap[idKey] = span;
+      }
+    }
+
+    var mapKeys = Object.keys(self.spanMap);
+    var nextSpans = [];
+    for (var kIdx = 0; kIdx < mapKeys.length; kIdx++) {
+      var k = mapKeys[kIdx];
+      if (!activeIds[k]) {
+        var oldSpan = self.spanMap[k];
+        if (oldSpan && oldSpan.parentNode) oldSpan.parentNode.removeChild(oldSpan);
+        delete self.spanMap[k];
+      } else {
+        nextSpans.push(self.spanMap[k]);
+      }
+    }
+    self.spans = nextSpans;
+    self.draw();
+  };
+
   TextOnlyOverlay.prototype.onAdd = function () {
     this.div = document.createElement('div');
     this.div.style.position = 'absolute';
-    // 지도 드래그 이벤트를 막지 않도록 none 처리하고, 자식인 span에만 auto를 부여합니다.
     this.div.style.pointerEvents = 'none';
     this.div.style.left = '0';
     this.div.style.top = '0';
 
-    var self = this;
-    this.textsArr.forEach(function (t) {
-      // 1. 사진번호 토글이 꺼진 경우 사진번호 텍스트는 건너뜀
-      if (t.layer === '사진번호' && !showPhotoNumberToggle) return;
-      
-      // 2. 제원보기 토글이 꺼진 경우 '사진번호'가 아닌 일반 제원 텍스트는 일체 화면에 그리지 않음
-      if (t.layer !== '사진번호' && !showSpecTextToggle) return;
-      var pos = dxfToLatLng(t.x, t.y);
-      if (!pos) return;
-      var span = document.createElement('span');
-      span.textContent = (t.text || '').trim() || ' ';
-      span.style.position = 'absolute';
-      span.style.fontSize = '12px';
-      span.style.fontWeight = 'bold';
-      if (t.layer === '사진번호') {
-        span.style.color = '#007AFF'; // 파란색
-      } else {
-        span.style.color = '#FF3B30'; // 빨간색
-      }
-      span.style.textAlign = 'left';
-      span.style.whiteSpace = 'nowrap';
-      span.style.pointerEvents = 'auto'; // 텍스트만 클릭되도록 허용
-      span.style.cursor = 'pointer';
-      span.style.textShadow = '0 0 1px #fff, 0 0 2px #fff';
-      // 초기에는 보이지 않도록 숨김 (draw 시점에 좌표 계산 후 위치)
-      span.style.left = '0px';
-      span.style.top = '0px';
-      span.style.transform = 'translate(-9999px, -9999px)';
-      span.setAttribute('data-text-id', t.id);
-      span.addEventListener('click', function (e) {
-        e.stopPropagation();
-        if (Date.now() - lastLongPressEndTime < 600) return;
-        showTextModal(t.id);
-      });
-      // draw에서 좌표 계산시 쓸 WGS84 객체를 미리 생성해 둠
-      span._latLng = new google.maps.LatLng(pos.lat, pos.lng);
-      
-      // Y축 오프셋 없이 마커와 동일한 좌표(높낮이)에 위치
-      span._offsetY = 0;
-
-      self.div.appendChild(span);
-      self.spans.push(span);
+    // 단일 이벤트 위임 리스너 (수백 개 개별 클로저 할당 제거)
+    this.div.addEventListener('click', function (e) {
+      var target = e.target;
+      var tid = target && target.getAttribute ? target.getAttribute('data-text-id') : null;
+      if (!tid) return;
+      e.stopPropagation();
+      if (Date.now() - lastLongPressEndTime < 600) return;
+      showTextModal(tid);
     });
 
     var pane = this.getPanes && this.getPanes();
     if (pane) (pane.floatPane || pane.overlayLayer).appendChild(this.div);
+    this.syncTexts(this.textsArr);
   };
+
   TextOnlyOverlay.prototype.draw = function () {
     if (!this.div || !this.getProjection || !map) return;
     var self = this;
@@ -3511,7 +4135,8 @@ function drawTextMarkers() {
       if (!self.div || !self.getProjection || !map) return;
       var proj = self.getProjection();
       var bounds = map.getBounds();
-      self.spans.forEach(function (span) {
+      for (var i = 0; i < self.spans.length; i++) {
+        var span = self.spans[i];
         var inBounds = bounds ? bounds.contains(span._latLng) : true;
         if (inBounds) {
           var point = proj.fromLatLngToDivPixel(span._latLng);
@@ -3523,18 +4148,22 @@ function drawTextMarkers() {
         } else {
           span.style.display = 'none';
         }
-      });
+      }
     });
   };
+
   TextOnlyOverlay.prototype.onRemove = function () {
+    if (this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
     if (this.div && this.div.parentNode) this.div.parentNode.removeChild(this.div);
     this.div = null;
     this.spans = [];
+    this.spanMap = {};
   };
+
   textOverlay = new TextOnlyOverlay(texts);
-  if (textOverlay && typeof dxfTextVisible !== 'undefined') {
-    textOverlay.setMap(dxfTextVisible ? map : null);
-  }
 }
 
 function hideContextMenu() {
@@ -4382,8 +5011,55 @@ function captureFastCamera() {
   }, 'image/jpeg', quality);
 }
 
+var fastCameraSuspendedByVisibility = false;
+
+/** 화면 꺼짐 / 백그라운드 전환 시 후면 카메라 하드웨어 및 60Hz 자이로 센서 즉시 절전 해제 */
+function suspendFastCameraForVisibility() {
+  var modal = document.getElementById('fast-camera-modal');
+  if (!modal || modal.classList.contains('hidden')) return;
+  if (fastCameraSuspendedByVisibility) return;
+  fastCameraSuspendedByVisibility = true;
+
+  if (fastCameraOrientationHandler) {
+    window.removeEventListener('deviceorientation', fastCameraOrientationHandler, true);
+    window.removeEventListener('orientationchange', fastCameraOrientationHandler, true);
+    fastCameraOrientationHandler = null;
+  }
+  if (fastCameraStream) {
+    try {
+      fastCameraStream.getTracks().forEach(function (track) { track.stop(); });
+    } catch (e) {}
+    fastCameraStream = null;
+    fastCameraTrack = null;
+  }
+  var video = document.getElementById('fast-camera-video');
+  if (video) video.srcObject = null;
+  fastCameraIsTorchOn = false;
+}
+
+/** 화면 다시 켜짐 복귀 시 고속 카메라 스트림 및 센서 자동 복원 */
+function resumeFastCameraAfterVisibility() {
+  if (!fastCameraSuspendedByVisibility) return;
+  var modal = document.getElementById('fast-camera-modal');
+  if (!modal || modal.classList.contains('hidden')) {
+    fastCameraSuspendedByVisibility = false;
+    return;
+  }
+  fastCameraSuspendedByVisibility = false;
+
+  if (!fastCameraOrientationHandler) {
+    fastCameraOrientationHandler = function (e) {
+      updateFastCameraOrientationFromSensor(e);
+    };
+    window.addEventListener('deviceorientation', fastCameraOrientationHandler, true);
+    window.addEventListener('orientationchange', fastCameraOrientationHandler, true);
+  }
+  switchFastCameraDevice(fastCameraCurrentDeviceId || null, fastCameraCurrentZoom || 1.0);
+}
+
 /** 고속 즉시 촬영 모달 닫기 및 리소스 해제 */
 function closeFastCameraModal(isCanceled) {
+  fastCameraSuspendedByVisibility = false;
   var modal = document.getElementById('fast-camera-modal');
   if (modal) modal.classList.add('hidden');
 
@@ -4425,6 +5101,15 @@ function closeFastCameraModal(isCanceled) {
 function bindFastCameraEvents() {
   if (fastCameraEventsBound) return;
   fastCameraEventsBound = true;
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      suspendFastCameraForVisibility();
+    } else {
+      resumeFastCameraAfterVisibility();
+    }
+  });
+  window.addEventListener('pagehide', suspendFastCameraForVisibility);
 
   var orientToggleBtn = document.getElementById('fc-orient-toggle-btn');
   if (orientToggleBtn) orientToggleBtn.addEventListener('click', toggleFastCameraOrientation);
@@ -4515,28 +5200,14 @@ function bindContextMenu() {
 }
 
 function compressImage(file, targetSize) {
-  return new Promise(function (resolve, reject) {
-    if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
-      compressImageFallback(file, targetSize).then(resolve).catch(reject);
-      return;
-    }
-
-    var worker = new Worker('dxf-worker.js');
-    worker.onmessage = function (e) {
-      if (e.data.error) {
-        console.warn('워커 이미지 압축 실패, 메인 스레드 폴백 실행:', e.data.error);
-        compressImageFallback(file, targetSize).then(resolve).catch(reject);
-      } else if (e.data.type === 'compress_image_success') {
-        resolve(e.data.blob);
-      }
-      worker.terminate();
-    };
-    worker.onerror = function (err) {
-      console.warn('워커 에러 발생, 메인 스레드 폴백 실행:', err);
-      compressImageFallback(file, targetSize).then(resolve).catch(reject);
-      worker.terminate();
-    };
-    worker.postMessage({ type: 'compress_image', file: file, targetSize: targetSize });
+  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
+    return compressImageFallback(file, targetSize);
+  }
+  return postWorkerTask({ type: 'compress_image', file: file, targetSize: targetSize }, 12000).then(function (data) {
+    return data.blob;
+  }).catch(function (wErr) {
+    console.warn('워커 이미지 압축 실패, 메인 스레드 폴백 실행:', wErr);
+    return compressImageFallback(file, targetSize);
   });
 }
 
@@ -4665,6 +5336,7 @@ function addPhotoAtPosition(xy, file) {
       isNew: true,
       x: xy.x,
       y: xy.y,
+      targetGroupKey: findExactGroupKeyAtDxf(xy.x, xy.y),
       facilityType: pendingFacilityType || '일반시설물',
       suggestedNum: nextPhotoNum,
       subPhotos: [
@@ -4702,9 +5374,12 @@ function addTextAtPosition(xy, textStr) {
   });
 }
 
-// [방안 3] 과거 메타데이터(엑셀 순서 변경 전) 자동 감지 및 신규 필드 규격 정규화 함수
+// [V03] 과거 메타데이터 및 구형 필드키(support, type1 등)를 현재 엑셀 f_1..f_N 규격으로 자동 정규화
 function normalizeFacilityValues(fType, rawVals, textStr) {
   if (!rawVals || typeof rawVals !== 'object') return {};
+  if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.normalizeValues === 'function' && fType) {
+    return window.FacilitySpecEngine.normalizeValues(fType, rawVals, FACILITY_CONFIG);
+  }
   var vals = Object.assign({}, rawVals);
 
   // 1. 레거시 생략 문자열('--', '삭제', '제외', '미표기', '없음', '선택', '직접입력')을 빈칸('')으로 표준화
@@ -4730,7 +5405,6 @@ function normalizeFacilityValues(fType, rawVals, textStr) {
 
   // 2. 엑셀 순서 변경 전 데이터 자동 감지 및 새 순서 매핑
   if (fType === '기타표지') {
-    // 구 엑셀 순서: f_1=높이(숫자), f_2=지주 -> 신 엑셀 순서: f_1=지주, f_2=높이
     if (isNumberLike(vals['f_1']) && (isSupportLike(vals['f_2']) || (!isNumberLike(vals['f_2']) && vals['f_2'] !== ''))) {
       var oldH = vals['f_1'];
       var oldSupp = vals['f_2'];
@@ -4738,7 +5412,6 @@ function normalizeFacilityValues(fType, rawVals, textStr) {
       vals['f_2'] = oldH;
     }
   } else if (fType === '도로반사경') {
-    // 구 엑셀 순서: f_1=높이, f_2=제원, f_3=지주형식 -> 신 엑셀 순서: f_1=지주형식, f_2=높이, f_3=제원
     if (isNumberLike(vals['f_1']) && (isSupportLike(vals['f_3']) || (!isNumberLike(vals['f_3']) && vals['f_3'] !== ''))) {
       var oldH = vals['f_1'];
       var oldSpec = vals['f_2'];
@@ -4748,7 +5421,6 @@ function normalizeFacilityValues(fType, rawVals, textStr) {
       vals['f_3'] = oldSpec;
     }
   } else if (fType === '지시표지' || fType === '규제표지' || fType === '주의표지' || fType === '보조표지') {
-    // 구 엑셀 순서: f_1=높이, f_2=지주, f_3=제원 -> 신 엑셀 순서: f_1=지주, f_2=제원, f_3=높이
     if (isNumberLike(vals['f_1']) && (isSupportLike(vals['f_2']) || (!isNumberLike(vals['f_2']) && vals['f_2'] !== ''))) {
       var oldH = vals['f_1'];
       var oldSupp = vals['f_2'];
@@ -4762,9 +5434,21 @@ function normalizeFacilityValues(fType, rawVals, textStr) {
   return vals;
 }
 
-function deserializeSpecText(specText, config) {
+function deserializeSpecText(specText, config, isSubHint) {
   var values = {};
   if (!specText || !config) return values;
+
+  // [V03] 엑셀 기반 범용 스펙 엔진 우선 사용 (구형 하드코딩 필드명 불일치 원천 해결)
+  if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.deserialize === 'function' && config.title) {
+    var textForParse = String(specText).trim();
+    if (isSubHint && textForParse && textForParse.charAt(0) !== '+') {
+      textForParse = '+' + textForParse;
+    }
+    var engineRes = window.FacilitySpecEngine.deserialize(textForParse, config.layer || '', FACILITY_CONFIG, config.title);
+    if (engineRes && engineRes.values) {
+      return engineRes.values;
+    }
+  }
 
   var parts = specText.split('/');
   var prefix = (config.prefix !== undefined) ? config.prefix : config.title;
@@ -5308,11 +5992,11 @@ function showPhotoModal(photoId) {
       dynamicFieldsContainer.appendChild(textNotice);
     }
 
-    // 2. 신규 조사 시: Primary 시설물 카드 1개 자동 렌더링
+    // 2. 신규 조사 시: Primary(단독) 시설물 카드 1개 자동 렌더링 (단독 전용 기억공간 조회)
     if (isNewSurvey) {
       var primType = (pendingFacilitySurvey && pendingFacilitySurvey.facilityType) || pendingFacilityType || '일반시설물';
       if (primType && primType !== '전력주' && primType !== '통신주') {
-        var cardCached = getLastSavedSpecForFacility(primType) || lastSpecs[primType] || {};
+        var cardCached = getLastSavedSpecForFacility(primType, false) || {};
         var uniquePrefix = 'pm-primary-' + Date.now();
         renderMultiAttributeCard(pmFormListContainer, primType, cardCached, uniquePrefix);
       }
@@ -5391,7 +6075,7 @@ function showPhotoModal(photoId) {
           }
 
           var fCfg = FACILITY_CONFIG[fType] || null;
-          var rawVals = specTextObj.specValues || (p.specValuesList && p.specValuesList[idx]) || deserializeSpecText(specTextObj.text, fCfg);
+          var rawVals = specTextObj.specValues || (p.specValuesList && p.specValuesList[idx]) || deserializeSpecText(specTextObj.text, fCfg, idx > 0);
           var parsedValues = normalizeFacilityValues(fType, rawVals, specTextObj.text);
           var uniquePrefix = 'pm-old-' + idx + '-' + Date.now();
           renderMultiAttributeCard(pmFormListContainer, fType, parsedValues, uniquePrefix);
@@ -5445,7 +6129,8 @@ function showPhotoModal(photoId) {
       }
 
       var uniquePrefix = 'pm-new-' + Date.now();
-      var cardCached = getLastSavedSpecForFacility(selectedType) || lastSpecs[selectedType] || {};
+      var willBeSub = pmFormListContainer.querySelectorAll('.attr-card').length > 0;
+      var cardCached = getLastSavedSpecForFacility(selectedType, willBeSub) || {};
       renderMultiAttributeCard(pmFormListContainer, selectedType, cardCached, uniquePrefix);
 
       var inputsAndSelects = pmFormListContainer.querySelectorAll('input, select');
@@ -5821,10 +6506,11 @@ function bindPhotoModal() {
             layer: attr.layer || '일반_T',
             color: attr.color !== undefined ? attr.color : 7,
             specValues: attr.values,
-            facilityType: attr.type
+            facilityType: attr.type,
+            isSub: index > 0
           };
           texts.push(specTextObj);
-          lastSpecs[attr.type] = attr.values;
+          recordSavedSpecForFacility(attr.type, attr.values, index > 0);
         });
 
         var primType = (attributeDataList[0] && attributeDataList[0].type) || pendingFacilityType || '일반시설물';
@@ -5845,9 +6531,11 @@ function bindPhotoModal() {
           specTextIds: specTextIdsOnly,
           facilityType: primType,
           isTextOnly: true,
+          targetGroupKey: pendingFacilitySurvey.targetGroupKey || null,
           uploaded: true
         };
         photos.push(newTextFacility);
+        registerPhotoSurveyGroup(newTextFacility);
 
         window.localStore.savePhoto(dxfFileFullName, newTextFacility).catch(function () {});
         window.localStore.saveProject(dxfFileFullName, { texts: texts, lastModified: new Date().toISOString() }).then(function () {
@@ -5857,7 +6545,7 @@ function bindPhotoModal() {
           isNewPhotoPending = false;
           pendingFacilitySurvey = null;
           hidePhotoModal();
-          showToast('도면 제원 등록 및 주황색 마커 생성이 완료되었습니다.');
+          showToast('도면 제원 등록 및 완료 마커 생성이 완료되었습니다.');
         }).catch(function (err) {
           console.error('도면 텍스트 저장 실패:', err);
           showToast('저장 실패: ' + err.message);
@@ -5896,10 +6584,11 @@ function bindPhotoModal() {
           layer: attr.layer || '일반_T',
           color: attr.color !== undefined ? attr.color : 7,
           specValues: attr.values,
-          facilityType: attr.type
+          facilityType: attr.type,
+          isSub: index > 0
         };
         texts.push(specTextObj);
-        lastSpecs[attr.type] = attr.values;
+        recordSavedSpecForFacility(attr.type, attr.values, index > 0);
       });
 
       var additionalTypes = [];
@@ -5926,10 +6615,12 @@ function bindPhotoModal() {
         specValuesList: attributeDataList.map(function (a) { return a.values; }),
         facilityType: attributeDataList[0] ? attributeDataList[0].type : '일반사진',
         additionalTypes: additionalTypes,
+        targetGroupKey: pendingFacilitySurvey.targetGroupKey || null,
         subPhotos: subPhotoObjects,
         subPhotoFiles: subPhotoObjects.map(function (sp) { return sp.fileName; })
       };
       photos.push(newPhoto);
+      registerPhotoSurveyGroup(newPhoto);
 
       // 4) 로컬 파일시스템에 순차적 쓰기 (실제 파일 기록 성공 여부를 검증하여 _savedToFs 설정)
       var fsAllSuccess = false;
@@ -5992,6 +6683,7 @@ function bindPhotoModal() {
     texts = texts.filter(function (t) {
       return oldTextIds.indexOf(t.id) === -1;
     });
+    syncGlobalCollections();
 
     // 2) 사진번호 변경 시 기존 파일 이름 변경
     if (p.numTextId && newNum) {
@@ -6081,10 +6773,11 @@ function bindPhotoModal() {
         layer: attr.layer || '일반_T',
         color: attr.color !== undefined ? attr.color : 7,
         specValues: attr.values,
-        facilityType: attr.type
+        facilityType: attr.type,
+        isSub: index > 0
       };
       texts.push(specTextObj);
-      lastSpecs[attr.type] = attr.values;
+      recordSavedSpecForFacility(attr.type, attr.values, index > 0);
     });
 
     p.specTextId = updatedPrimarySpecTextId;
@@ -6148,8 +6841,10 @@ function bindPhotoModal() {
         texts = texts.filter(function (x) {
           return idsToRemove.indexOf(x.id) === -1;
         });
+        syncGlobalCollections();
         return window.localStore.saveProject(dxfFileFullName, { texts: texts, lastModified: new Date().toISOString() });
       }
+      syncGlobalCollections();
     }).then(function () {
       // [0923_01] 내부저장소에서도 사진 파일 삭제 및 메타데이터 갱신
       if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
@@ -6162,6 +6857,9 @@ function bindPhotoModal() {
           });
         }
         saveMetadataToLocalFs();
+      }
+      if (p) {
+        unregisterPhotoSurveyGroup(p);
       }
       removePhotoMarker(editingPhotoId);
       drawTextMarkers();
@@ -6232,6 +6930,7 @@ function bindTextModal() {
     if (!editingTextId || !window.localStore || !dxfFileFullName) return;
     if (!confirm('이 텍스트를 삭제할까요?')) return;
     texts = texts.filter(function (x) { return x.id !== editingTextId; });
+    syncGlobalCollections();
     window.localStore.saveProject(dxfFileFullName, { texts: texts, lastModified: new Date().toISOString() }).then(function () {
       saveMetadataToLocalFs();
       drawTextMarkers();
@@ -6431,7 +7130,7 @@ function getFieldCustomSuggestions(fieldKey) {
 function saveFieldCustomSuggestion(fieldKey, value) {
   if (!value) return;
   var sVal = String(value).trim();
-  if (sVal === '' || sVal === '--' || sVal === '선택' || sVal === '직접입력' || sVal === '기타') return;
+  if (sVal === '' || sVal === '--' || sVal === '선택' || sVal === '직접입력') return;
   try {
     var raw = localStorage.getItem('dmap:customSuggestions');
     var cs = raw ? JSON.parse(raw) : {};
@@ -6737,7 +7436,8 @@ function getTextAttachmentContext(txtObj) {
 }
 
 // 특정 시설물 및 필드 ID에 매칭되는 추천 목록을 데스크톱과 동일한 최신순(LIFO) 3단계 체계로 추출 (블랙리스트 제외, 피벗 기준 엄격 필터링 지원)
-function getFieldSuggestions(fieldId, config, defaultOptions, pivotFilter) {
+function getFieldSuggestions(fieldId, config, defaultOptions, pivotFilter, isSub) {
+  var wantSub = !!isSub;
   var fType = (config && (config.title || config.layer)) ? (config.title || config.layer) : 'common';
   var fieldKey = fType + '_' + fieldId;
   var blacklist = getFieldBlacklist(fieldKey);
@@ -6756,7 +7456,7 @@ function getFieldSuggestions(fieldId, config, defaultOptions, pivotFilter) {
   var addItem = function (vStr, ctx) {
     if (vStr === undefined || vStr === null) return;
     vStr = String(vStr).trim();
-    if (vStr === '' || vStr === '기타' || vStr === '직접입력' || vStr === '선택' || vStr === '--') return;
+    if (vStr === '' || vStr === '직접입력' || vStr === '선택' || vStr === '--') return;
     if (isExcludedDeleteField && (vStr === '삭제' || vStr === '제외' || vStr === '미표기')) return;
     if (blacklist.indexOf(vStr) !== -1) return;
 
@@ -6828,13 +7528,14 @@ function getFieldSuggestions(fieldId, config, defaultOptions, pivotFilter) {
     return resultList.slice(0, 20);
   }
 
-  // [2] 일반 필드 (피벗 필터 없음): 3단계 최신순 체계
-  // 2-1) 🥇 1순위: 직전 저장한 필드값 (최근저장) 최상단 배치
+  // [2] 일반 필드 (피벗 필터 없음): 3단계 최신순 체계 (단독/부속 분리 반영)
+  // 2-1) 🥇 1순위: 직전 [저장]한 필드값 (최근저장) 최상단 배치
   var lastSavedVal = null;
-  if (lastSpecs && lastSpecs[fType] && lastSpecs[fType][fieldId] !== undefined) {
-    lastSavedVal = lastSpecs[fType][fieldId];
+  var bucket = (lastSpecs && (wantSub ? lastSpecs.sub : lastSpecs.primary)) || null;
+  if (bucket && bucket[fType] && bucket[fType][fieldId] !== undefined) {
+    lastSavedVal = bucket[fType][fieldId];
   } else if (typeof getLastSavedSpecForFacility === 'function') {
-    var cachedSpec = getLastSavedSpecForFacility(fType);
+    var cachedSpec = getLastSavedSpecForFacility(fType, wantSub);
     if (cachedSpec && cachedSpec[fieldId] !== undefined) {
       lastSavedVal = cachedSpec[fieldId];
     }
@@ -6842,7 +7543,7 @@ function getFieldSuggestions(fieldId, config, defaultOptions, pivotFilter) {
 
   if (lastSavedVal !== null && lastSavedVal !== undefined) {
     var sVal = String(lastSavedVal).trim();
-    if (sVal !== '' && sVal !== '기타' && sVal !== '직접입력' && sVal !== '선택' && sVal !== '--') {
+    if (sVal !== '' && sVal !== '직접입력' && sVal !== '선택' && sVal !== '--') {
       if (!isExcludedDeleteField || (sVal !== '삭제' && sVal !== '제외' && sVal !== '미표기')) {
         if (blacklist.indexOf(sVal) === -1) {
           resultList.push({ val: sVal, context: '최근저장' });
@@ -6851,14 +7552,15 @@ function getFieldSuggestions(fieldId, config, defaultOptions, pivotFilter) {
     }
   }
 
-  // 2-2) 🥈 2순위: 도면 텍스트(window.texts) 최신 역순(LIFO) 탐색
+  // 2-2) 🥈 2순위: 도면 텍스트(window.texts) 최신 역순(LIFO) 탐색 (단독/부속 일치 항목 우선)
   if (window.texts && window.texts.length > 0 && config) {
     var confClean2 = String(config.layer || '').replace(/_T$/i, '').toLowerCase();
     var confTitle2 = String(config.title || '').toLowerCase();
 
     for (var j = window.texts.length - 1; j >= 0; j--) {
       var txtObj = window.texts[j];
-      if (!txtObj || !txtObj.text) continue;
+      if (!txtObj || !txtObj.text || txtObj.layer === '사진번호') continue;
+      if (isTextSubFacility(txtObj) !== wantSub) continue;
 
       var tClean2 = String(txtObj.layer || '').replace(/_T$/i, '').toLowerCase();
       var isMatching2 = (tClean2 === confClean2 || (confTitle2 && tClean2 === confTitle2));
@@ -6871,7 +7573,7 @@ function getFieldSuggestions(fieldId, config, defaultOptions, pivotFilter) {
         if (txtObj.specValues && txtObj.specValues[fieldId] !== undefined) {
           tVal = String(txtObj.specValues[fieldId]).trim();
         } else if (typeof deserializeSpecText === 'function') {
-          var pRes = deserializeSpecText(txtObj.text, config);
+          var pRes = deserializeSpecText(txtObj.text, config, wantSub);
           if (pRes && pRes[fieldId] !== undefined) {
             tVal = String(pRes[fieldId]).trim();
           }
@@ -7070,10 +7772,11 @@ var FACILITY_PIVOT_CRITERIA = {
   '보조표지': '내용'
 };
 
-// 과거 도면 데이터(texts)에서 시설물명과 특정 기준 항목(내용 또는 종류 등)의 값이 일치하는 가장 최근 제원 데이터를 역순 검색하는 함수
-function getLastSpecByPivotField(facilityType, pivotFieldId, chosenVal) {
+// 과거 도면 데이터(texts)에서 시설물명과 특정 기준 항목(내용 또는 종류 등)의 값이 일치하는 가장 최근 제원 데이터를 역순 검색하는 함수 (단독/부속 일치 구분)
+function getLastSpecByPivotField(facilityType, pivotFieldId, chosenVal, isSub) {
   if (!facilityType || !pivotFieldId || !chosenVal) return null;
   if (!window.texts || window.texts.length === 0) return null;
+  var wantSub = !!isSub;
 
   var config = (typeof FACILITY_CONFIG !== 'undefined' ? FACILITY_CONFIG[facilityType] : null);
   if (!config) return null;
@@ -7083,12 +7786,11 @@ function getLastSpecByPivotField(facilityType, pivotFieldId, chosenVal) {
   var targetValStr = String(chosenVal).trim();
   if (targetValStr === '' || targetValStr === '직접입력' || targetValStr === '선택' || targetValStr === '--') return null;
 
-  // 가장 최신 데이터(맨 뒤)부터 과거(맨 앞)를 향해 역순 탐색
   for (var i = window.texts.length - 1; i >= 0; i--) {
     var t = window.texts[i];
-    if (!t || !t.text) continue;
+    if (!t || !t.text || t.layer === '사진번호') continue;
+    if (isTextSubFacility(t) !== wantSub) continue;
 
-    // A. 동일 시설물 여부 확인 (t.facilityType 우선 매칭, 부재 시 레이어/접두어 검사)
     var isMatchedFacility = false;
     if (t.facilityType) {
       isMatchedFacility = (t.facilityType === facilityType);
@@ -7099,35 +7801,32 @@ function getLastSpecByPivotField(facilityType, pivotFieldId, chosenVal) {
     }
     if (!isMatchedFacility) continue;
 
-    // B. 제원 데이터 획득 (specValues 또는 역직렬화)
     var parsed = null;
     if (t.specValues && Object.keys(t.specValues).length > 0) {
-      parsed = t.specValues;
+      parsed = normalizeFacilityValues(facilityType, t.specValues, t.text);
     } else {
-      parsed = deserializeSpecText(t.text, config);
+      parsed = deserializeSpecText(t.text, config, wantSub);
     }
 
-    // C. 기준 필드의 값과 비교
     if (parsed && parsed[pivotFieldId] !== undefined) {
       var curFieldVal = String(parsed[pivotFieldId]).trim();
       if (curFieldVal === targetValStr) {
-        return parsed; // 기준값이 일치하는 과거 최신 제원 세트 전체 반환
+        return parsed;
       }
     }
   }
   return null;
 }
 
-// 기준 항목(예: 기타표지의 '내용' = '단속중') 변경 시, 해당 기준값과 일치하는 과거 최신 제원 세트로 나머지 필드를 자동 일괄 채움
-function triggerPivotAttributesSync(container, config, prefixId, pivotFieldId, chosenVal) {
+// 기준 항목 변경 시 과거 일치 제원으로 나머지 필드 동기화 (단독/부속 구분)
+function triggerPivotAttributesSync(container, config, prefixId, pivotFieldId, chosenVal, isSub) {
   if (!container || !config || !pivotFieldId || !chosenVal) return;
 
-  var lastSpec = getLastSpecByPivotField(config.title, pivotFieldId, chosenVal);
-  if (!lastSpec) return; // 과거에 해당 기준값으로 입력된 이력이 없으면 기존 값을 유지하여 사용자가 직접 자유롭게 입력 가능
+  var lastSpec = getLastSpecByPivotField(config.title, pivotFieldId, chosenVal, isSub);
+  if (!lastSpec) return;
 
-  // 기준 필드를 제외한 나머지 필드들에 대해 과거 제원 자동 채움
   config.fields.forEach(function (field) {
-    if (field.id === pivotFieldId) return; // 방금 사용자가 선택/입력한 기준 필드는 건드리지 않음
+    if (field.id === pivotFieldId) return;
 
     var inputId = prefixId + '-' + field.id;
     var inpEl = document.getElementById(inputId);
@@ -7140,7 +7839,6 @@ function triggerPivotAttributesSync(container, config, prefixId, pivotFieldId, c
     }
   });
 
-  // 전체 미리보기 일괄 업데이트
   var previewEl = document.getElementById(prefixId + '-spec-preview');
   if (previewEl && typeof serializeFacilityForm === 'function') {
     var result = serializeFacilityForm(container, config, prefixId);
@@ -7150,27 +7848,32 @@ function triggerPivotAttributesSync(container, config, prefixId, pivotFieldId, c
   if (typeof window.updateAllPreviewsPM === 'function') window.updateAllPreviewsPM();
 }
 
-// 과거 도면 데이터에서 역순으로 탐색하여 대분류와 소분류가 일치하는 최근 제원 데이터를 가져오는 함수
-function getLastSpecBySubType(facilityType, subType) {
+// 과거 도면 데이터에서 대분류와 소분류가 일치하는 최근 제원 데이터 조회 (단독/부속 구분)
+function getLastSpecBySubType(facilityType, subType, isSub) {
   if (!window.texts || window.texts.length === 0) return null;
-  
+  var wantSub = !!isSub;
+
   var config = FACILITY_CONFIG[facilityType];
   if (!config) return null;
-  
+
   var confClean = String(config.layer || '').replace(/_T$/i, '').toLowerCase();
-  
-  // 가장 최신 데이터부터 역순 탐색
+
   for (var i = window.texts.length - 1; i >= 0; i--) {
     var t = window.texts[i];
+    if (!t || !t.text || t.layer === '사진번호') continue;
+    if (isTextSubFacility(t) !== wantSub) continue;
+
     var tClean = String(t.layer || '').replace(/_T$/i, '').toLowerCase();
-    
-    if ((tClean === confClean || tClean === facilityType.toLowerCase()) && t.text) {
-      var parsed = deserializeSpecText(t.text, config);
+    var isMatch = t.facilityType ? (t.facilityType === facilityType) : (tClean === confClean || tClean === facilityType.toLowerCase());
+
+    if (isMatch) {
+      var parsed = (t.specValues && Object.keys(t.specValues).length > 0)
+        ? normalizeFacilityValues(facilityType, t.specValues, t.text)
+        : deserializeSpecText(t.text, config, wantSub);
       if (parsed) {
-        // 첫 번째 필드(type 또는 type1 등)의 값을 찾아와 비교
         var primaryFieldId = config.fields[0] ? config.fields[0].id : null;
         if (primaryFieldId && String(parsed[primaryFieldId]).trim() === String(subType).trim()) {
-          return parsed; // 일치하는 제원 객체를 찾았으므로 통째로 반환
+          return parsed;
         }
       }
     }
@@ -7178,13 +7881,12 @@ function getLastSpecBySubType(facilityType, subType) {
   return null;
 }
 
-// 상위 속성 종류 변경에 맞춰 그 하위 속성들의 과거 최근값을 연동하여 강제 리셋해주는 트리거 함수
-function triggerSubAttributesReset(container, config, prefixId, selectedSubType) {
+// 상위 속성 종류 변경에 맞춰 하위 속성들의 과거 최근값 연동 (단독/부속 구분)
+function triggerSubAttributesReset(container, config, prefixId, selectedSubType, isSub) {
   if (!container || !config || !selectedSubType) return;
-  
-  // 1. 해당 소분류의 과거 최신 제원 데이터를 획득
-  var lastSpec = getLastSpecBySubType(config.title, selectedSubType);
-  if (!lastSpec) return; // 과거 기록이 전혀 없으면 하위 필드를 리셋하지 않고 그대로 유지 (부작용 최소화)
+
+  var lastSpec = getLastSpecBySubType(config.title, selectedSubType, isSub);
+  if (!lastSpec) return;
   
   // 2. 첫 번째 필드를 제외한 나머지 필드들에 대해 화면 동기화 적용
   config.fields.forEach(function (field, idx) {
@@ -7317,10 +8019,13 @@ function showStreetlightInputForm(fileBlob, item, dxfCoords, latLng) {
   var targetType = pendingFacilityType || (item && item.facilityType) || (item && item.type) || (item && item.name) || '일반시설물';
   var nextPhotoNum = getNextPhotoNumber();
 
+  var exactGroupKey = feature ? getFeatureGroupKey(feature) : findExactGroupKeyAtDxf(insertionDxf.x, insertionDxf.y);
+
   pendingFacilitySurvey = {
     isNew: true,
     x: insertionDxf.x,
     y: insertionDxf.y,
+    targetGroupKey: exactGroupKey,
     facilityType: targetType,
     suggestedNum: nextPhotoNum,
     subPhotos: fileBlob ? [{ subIndex: 0, blob: fileBlob, file: fileBlob }] : []
@@ -7395,69 +8100,29 @@ function renderFacilityForm(container, config, cachedVals, prefixId) {
     var group = document.createElement('div');
     group.className = 'form-group';
 
-    var val = '';
-    // 직전에 입력된 캐시값(lastSpecs[type] 등)이 존재하면 해당 값을 가져오고, 없으면 기본값 적용
-    var hasCache = cachedVals && cachedVals[field.id] !== undefined;
-    var cachedVal = hasCache ? cachedVals[field.id] : '';
+    var isPhotoField = field.isPhoto || field.label === '사진' || (field.options && field.options.indexOf('사진') !== -1 && (field.options.indexOf('삭제') !== -1 || field.options.indexOf('제외') !== -1 || field.options.indexOf('입력생략') !== -1));
 
-    // [요구사항] 새주소의 경우 무조건 "현수식"으로 지주형식 기본 세팅 (캐시 데이터 유무 상관없이 무조건 현수식)
-    if ((field.id === 'support' || field.label === '지주형식') && config.title === '새주소') {
-      val = '현수식';
-    } else if ((field.id === 'support' || field.label === '지주형식') && config.title !== '새주소') {
-      var facilityType = config.title;
-      
-      // 조건 2: 두 번째 이후 카드인 경우
-      var cardEl = container.parentNode;
-      var cardsContainer = cardEl ? cardEl.parentNode : null;
-      var isSecondOrLater = false;
-      if (cardsContainer) {
-        var siblingCards = cardsContainer.querySelectorAll('.attr-card');
-        if (siblingCards.length > 0 && siblingCards[0] !== cardEl) {
-          isSecondOrLater = true;
-        }
-      }
-      
-      // 모든 표지판 및 도로반사경 판별 정규식
-      var isSignOrReflector = /표지|도로반사경/.test(facilityType);
-      
-      if (facilityType === '신호등') {
-        // 신호등의 경우 캐시를 완전히 무시하고 항상 무조건 "측주"로 기본 대기
-        val = '측주';
-      } else if (isSecondOrLater) {
-        // 추가시설물(두 번째 이후 카드)로 모든 표지판과 도로반사경이 얹혀지면 무조건 "부착"
-        val = '부착';
-      } else if (isSignOrReflector) {
-        // 단독(첫 번째 카드)으로 수집된 모든 표지판과 도로반사경 처리
-        // 1. 과거 데이터에서 '부착'이 아니었던 최근 지주형식을 검색해 봅니다.
-        var lastNonAttached = getLastNonAttachedSupport(facilityType);
-        if (lastNonAttached) {
-          val = lastNonAttached; // 찾았다면 그 값(예: '복주')으로 입력대기
-        } else {
-          // 2. 만약 히스토리에 '부착'이 아닌 과거 기록이 없다면 캐시값 또는 기본값인 '단주'로 대기
-          var hasValidCache = hasCache && cachedVal !== '부착' && cachedVal !== '';
-          val = hasValidCache ? cachedVal : '단주';
-        }
+    var val = '';
+    // [V03] 강제 고정 규칙(신호등=측주, 새주소=현수식, 5종=부착, 표지판 특수고정, '기타' 삭제 등) 전면 해제!
+    // 오직 동일 시설물(단독/부속 분리)의 직전 [저장] 값(cachedVals)을 1순위, 없으면 엑셀 기본값(field.default)을 정직하게 적용!
+    var hasCache = !!(cachedVals && Object.prototype.hasOwnProperty.call(cachedVals, field.id) && cachedVals[field.id] !== undefined);
+    var cachedVal = hasCache ? String(cachedVals[field.id]).trim() : '';
+
+    if (hasCache) {
+      if (cachedVal === '입력생략' || cachedVal === '옵션생략' || cachedVal === '--' || cachedVal === '선택' || cachedVal === '직접입력') {
+        val = '';
+      } else if (isPhotoField && (cachedVal === '양면' || cachedVal === '단면')) {
+        val = '사진';
       } else {
-        var target5 = ['통신주', '전력주', '가로등', '신호등', '가로수'];
-        
-        // 조건 1: 롱프레스로 감지된 5종 시설물인 경우
-        var isLongPress5 = (window.pendingStreetlightItem && target5.indexOf(facilityType) !== -1);
-        
-        if (isLongPress5) {
-          val = '부착';
-        } else {
-          val = hasCache ? cachedVal : (field.default || '');
-        }
+        val = cachedVal; // '기타' 및 빈칸('') 포함 직전 [저장] 값 100% 보존
       }
     } else {
-      val = hasCache ? cachedVal : (field.default || '');
-      // [방안 A 안전망] 양면유무 필드: 첫 입력(!hasCache)일 때만 기본값 적용하고, 캐시가 있으면 사용자의 빈칸('') 선택을 온전히 보존
-      if (field.label === '양면유무' || field.id === 'f_5') {
-        if (!hasCache) {
-          val = field.default || (config.title === '기타표지' ? '단면' : '양면');
-        } else if (val === '사진' || val === '입력생략') {
-          val = '';
-        }
+      val = (field.default !== undefined && field.default !== null) ? String(field.default).trim() : '';
+      if (val === '입력생략' || val === '옵션생략' || val === '--' || val === '선택' || val === '직접입력') {
+        val = '';
+      }
+      if (isPhotoField && !val) {
+        val = '사진';
       }
     }
 
@@ -7476,29 +8141,14 @@ function renderFacilityForm(container, config, cachedVals, prefixId) {
     var inputId = prefixId + '-' + field.id;
     var listId = inputId + '-list';
 
-    var isPhotoField = field.isPhoto || field.label === '사진' || (field.options && field.options.indexOf('사진') !== -1 && (field.options.indexOf('삭제') !== -1 || field.options.indexOf('제외') !== -1 || field.options.indexOf('입력생략') !== -1));
-
     if (field.readonly) {
       html += '<input type="text" readonly id="' + inputId + '" value="' + val + '">';
       group.innerHTML = html;
       container.appendChild(group);
     } else {
-      // 사진 필드일 경우 캐시된 직전 값(빈칸 포함)을 최우선 보존하고, 캐시가 없을 때만 '사진' 기본값 적용
-      if (isPhotoField) {
-        if (!hasCache) {
-          val = '사진';
-        } else if (cachedVal === '양면' || cachedVal === '단면') {
-          val = '사진';
-        } else if (cachedVal === '입력생략') {
-          val = '';
-        } else {
-          val = cachedVal;
-        }
-      }
-
-      // 콤보 인풋 박스 생성 (인라인 직접 타이핑 + 우측 📋 추천 목록 모달 버튼)
+      // 콤보 인풋 박스 생성 ('기타'는 실제 유효 데이터이므로 절대 지우지 않고 보존!)
       var strVal = String(val).trim();
-      if (strVal === '선택' || strVal === '직접입력' || strVal === '기타') strVal = '';
+      if (strVal === '선택' || strVal === '직접입력') strVal = '';
 
       var stepAttr = isNumericField ? ' inputmode="decimal"' : '';
       var placeholder = field.placeholder || (isPhotoField ? '사진 (또는 📋)' : (isNumericField ? '숫자 입력' : '직접 입력 (또는 📋 목록)'));
@@ -7515,7 +8165,6 @@ function renderFacilityForm(container, config, cachedVals, prefixId) {
       var textInputEl = group.querySelector('input.combo-input');
       var listBtnEl = group.querySelector('button.combo-list-btn');
 
-      // [방안 1] 사용자가 지정한 핵심 기준 항목(내용 또는 종류)인지 판별
       var pivotLabel = (typeof FACILITY_PIVOT_CRITERIA !== 'undefined' ? FACILITY_PIVOT_CRITERIA[config.title] : null);
       var isPivotField = pivotLabel && (field.label === pivotLabel || field.label.indexOf(pivotLabel) !== -1);
 
@@ -7530,9 +8179,9 @@ function renderFacilityForm(container, config, cachedVals, prefixId) {
           if (typeof window.updateAllPreviews === 'function') window.updateAllPreviews();
           if (typeof window.updateAllPreviewsPM === 'function') window.updateAllPreviewsPM();
           if (isPivotField) {
-            triggerPivotAttributesSync(container, config, prefixId, field.id, this.value.trim());
+            triggerPivotAttributesSync(container, config, prefixId, field.id, this.value.trim(), isSub);
           } else if (idx === 0 && /종류|분류|재질|형식|구분/.test(field.label)) {
-            triggerSubAttributesReset(container, config, prefixId, this.value.trim());
+            triggerSubAttributesReset(container, config, prefixId, this.value.trim(), isSub);
           }
         });
         textInputEl.addEventListener('focus', function () {
@@ -7540,7 +8189,6 @@ function renderFacilityForm(container, config, cachedVals, prefixId) {
         });
 
         listBtnEl.addEventListener('click', function () {
-          // [방안 2] 내용/종류 등 기준 항목에 따라 높이/제원 목록을 엄격 필터링
           var pivotFilter = null;
           var pivotLabel = (typeof FACILITY_PIVOT_CRITERIA !== 'undefined' ? FACILITY_PIVOT_CRITERIA[config.title] : null);
           var pivotField = null;
@@ -7565,15 +8213,15 @@ function renderFacilityForm(container, config, cachedVals, prefixId) {
             };
           }
 
-          var currentOpts = getFieldSuggestions(field.id, config, field.options, pivotFilter);
+          var currentOpts = getFieldSuggestions(field.id, config, field.options, pivotFilter, isSub);
           openSuggestionPickerModal(inputId, field.label, currentOpts, fieldKey, function (chosenVal) {
             updatePreview();
             if (typeof window.updateAllPreviews === 'function') window.updateAllPreviews();
             if (typeof window.updateAllPreviewsPM === 'function') window.updateAllPreviewsPM();
             if (isPivotField) {
-              triggerPivotAttributesSync(container, config, prefixId, field.id, chosenVal);
+              triggerPivotAttributesSync(container, config, prefixId, field.id, chosenVal, isSub);
             } else if (idx === 0 && /종류|분류|재질|형식|구분/.test(field.label)) {
-              triggerSubAttributesReset(container, config, prefixId, chosenVal);
+              triggerSubAttributesReset(container, config, prefixId, chosenVal, isSub);
             }
           });
         });
@@ -7713,7 +8361,6 @@ function serializeFacilityForm(container, config, prefixId) {
     var fLightVal = vals['f_4'] || vals['f_2'] || '';
     if (fTypeVal && fTypeVal !== '--' && fTypeVal !== '입력생략' && fTypeVal !== '선택' && fTypeVal !== '삭제' && fTypeVal !== '제외') subParts.push(fTypeVal);
     if (fLightVal && fLightVal !== '--' && fLightVal !== '입력생략' && fLightVal !== '선택' && fLightVal !== '삭제' && fLightVal !== '제외') subParts.push(fLightVal);
-    lastSpecs[config.title] = vals;
     return {
       layer: finalLayer,
       specText: subParts.join('/'),
@@ -7764,7 +8411,6 @@ function serializeFacilityForm(container, config, prefixId) {
     var vPhoto = vals['f_10'] ? String(vals['f_10']).trim() : '';
     if (vPhoto === '사진' || vPhoto === '입력') partsList.push('사진');
 
-    lastSpecs[config.title] = vals;
     return {
       layer: finalLayer,
       specText: partsList.join('/'),
@@ -7816,9 +8462,7 @@ function serializeFacilityForm(container, config, prefixId) {
     specText = config.title + '(캐드제외)';
   }
 
-  // 폼 캐시에 최신 입력값 저장
-  lastSpecs[config.title] = vals;
-
+  // [V03] 미리보기/조회 시에는 lastSpecs를 절대 갱신하지 않음 (오직 [저장] 버튼 클릭 시에만 갱신)
   return {
     layer: finalLayer,
     specText: specText,
@@ -7926,27 +8570,45 @@ function findNearbyFacilities(latLng, maxDistM) {
   var startLngCell = Math.floor((lng - lngBuffer) / spatialIndexCellSize);
   var endLngCell = Math.floor((lng + lngBuffer) / spatialIndexCellSize);
   
-  // 중복 제거용 캐시
+  // 중복 제거 및 바운딩 박스 1차 고속 필터링 후, 근접 후보에 한해서만 지연 Feature 객체 획득
   var seenIds = {};
+  var minCandLat = lat - latBuffer;
+  var maxCandLat = lat + latBuffer;
+  var minCandLng = lng - lngBuffer;
+  var maxCandLng = lng + lngBuffer;
+
+  function collectCandidateRaw(rawFeat) {
+    if (!rawFeat) return;
+    var fid = rawFeat._fid;
+    if (!fid || seenIds[fid]) return;
+    seenIds[fid] = true;
+
+    var b = rawFeat._bounds || getRawFeatureLatLngBounds(rawFeat);
+    if (b) {
+      if (b.maxLat < minCandLat || b.minLat > maxCandLat || b.maxLng < minCandLng || b.minLng > maxCandLng) {
+        return; // 반경 바깥 도형은 Google Feature 생성 없이 0.0001ms 즉시 스킵!
+      }
+    }
+    var gFeat = rawFeat._gFeature || ensureRawFeatureMaterializedOffMap(rawFeat);
+    if (gFeat) {
+      candidates.push(gFeat);
+    }
+  }
+
   for (var latCell = startLatCell; latCell <= endLatCell; latCell++) {
     for (var lngCell = startLngCell; lngCell <= endLngCell; lngCell++) {
       var key = latCell + ',' + lngCell;
       var cellFeatures = spatialIndex[key];
       if (cellFeatures) {
-        cellFeatures.forEach(function (feature) {
-          var fid = feature.getId ? feature.getId() : null;
-          if (fid === null) {
-            if (!feature._spatialId) {
-              feature._spatialId = Math.random() + '_' + Date.now();
-            }
-            fid = feature._spatialId;
-          }
-          if (!seenIds[fid]) {
-            seenIds[fid] = true;
-            candidates.push(feature);
-          }
-        });
+        for (var cIdx = 0; cIdx < cellFeatures.length; cIdx++) {
+          collectCandidateRaw(cellFeatures[cIdx]);
+        }
       }
+    }
+  }
+  if (spatialIndexOversize && spatialIndexOversize.length > 0) {
+    for (var oIdx = 0; oIdx < spatialIndexOversize.length; oIdx++) {
+      collectCandidateRaw(spatialIndexOversize[oIdx]);
     }
   }
   
@@ -8392,6 +9054,7 @@ function tryAutoLoadLastProject() {
     new Promise(function (_, reject) { setTimeout(function () { reject(new Error('로컬 저장소 응답 지연')); }, 3500); })
   ]).then(function (project) {
     if (project && project.dxfData) {
+      resetLastSpecs();
       // 데이터베이스에 저장되어 있는 도면 캐시 데이터로 복원
       var restoredImageRefs = (project.dxfImageRefs || []).map(function (r) {
         return { id: r.id, x: r.x, y: r.y, fileName: r.fileName, file: null };
@@ -8408,6 +9071,7 @@ function tryAutoLoadLastProject() {
       
       // 사진 및 텍스트 데이터 로딩 + 저장폴더 준비 (1.2초 안전 제한)
       texts = project.texts || [];
+      syncGlobalCollections();
       var autoPrepPromise = (window.localFs && typeof window.localFs.prepareDrawingStorage === 'function')
         ? window.localFs.prepareDrawingStorage(lastDxfFile)
         : Promise.resolve('unsupported');
@@ -8696,50 +9360,73 @@ function executeRelocationAtLatLng(latLng) {
     return;
   }
 
-  // 1. 주변 2m 이내 도면 객체(블록 / 폴리선) 탐색
-  var nearby = findNearbyFacilities(latLng, 2.0);
+  // 1. 주변 2m 이내 도면 객체(블록 / 폴리선) 탐색 (순수 DXF 문자 Point는 제외하여 글자 오스냅 원천 차단!)
+  var nearbyRaw = findNearbyFacilities(latLng, 2.0);
+  var nearby = (nearbyRaw || []).filter(function (item) {
+    return item && item.feature && !isStandaloneDxfTextFeature(item.feature);
+  });
   var finalX = rawDxf.x;
   var finalY = rawDxf.y;
   var snapLabel = '터치 위치';
+  var newGroupKey = null;
 
-  if (nearby && nearby.length > 0) {
-    // A. 블록 삽입점 우선 검사 (blockInsertX, Y)
+  if (nearby.length > 0) {
+    // A. 가장 가까운 블록 객체와 가장 가까운 선형(폴리선 등) 후보 분리 추출
     var blockItem = null;
+    var polyItem = null;
     for (var i = 0; i < nearby.length; i++) {
       var item = nearby[i];
       var feat = item.feature;
-      if (feat) {
-        var bx = feat.getProperty('blockInsertX');
-        var by = feat.getProperty('blockInsertY');
-        if (bx != null && by != null) {
-          blockItem = { x: parseFloat(bx), y: parseFloat(by), name: item.blockName || item.name || '심볼' };
-          break;
+      var bx = feat.getProperty('blockInsertX');
+      var by = feat.getProperty('blockInsertY');
+      if (bx != null && by != null) {
+        if (!blockItem) {
+          blockItem = {
+            x: parseFloat(bx),
+            y: parseFloat(by),
+            name: item.blockName || item.name || '심볼',
+            distance: item.distance,
+            feature: feat
+          };
         }
+      } else if (!polyItem) {
+        polyItem = item;
       }
+      if (blockItem && polyItem) break;
     }
 
-    if (blockItem) {
+    // 거리 비례 스마트 스냅: 블록이 0.8m 이내이거나 선형보다 비슷하게 가까우면 블록 우선,
+    // 반대로 폴리선 바로 위(예: 0.1m)를 찍고 블록이 멀리(예: 1.5m) 있으면 폴리선으로 정확히 스냅!
+    var chooseBlock = false;
+    if (blockItem && !polyItem) {
+      chooseBlock = true;
+    } else if (blockItem && polyItem) {
+      chooseBlock = (blockItem.distance <= 0.8) || (blockItem.distance <= polyItem.distance + 0.35);
+    }
+
+    if (chooseBlock && blockItem) {
       finalX = blockItem.x;
       finalY = blockItem.y;
       snapLabel = '블록 삽입점 [' + blockItem.name + ']';
-    } else {
-      // B. 가장 가까운 폴리선상 수직점 스냅
-      var polyItem = nearby[0];
-      if (polyItem && polyItem.coord) {
-        var backDxf = latLngToDxf(polyItem.coord);
-        if (backDxf) {
-          finalX = backDxf.x;
-          finalY = backDxf.y;
-          snapLabel = '폴리선 [' + (polyItem.layer || polyItem.name) + ']';
-        }
+      newGroupKey = getFeatureGroupKey(blockItem.feature);
+    } else if (polyItem && polyItem.coord) {
+      var backDxf = latLngToDxf(polyItem.coord);
+      if (backDxf) {
+        finalX = backDxf.x;
+        finalY = backDxf.y;
+        snapLabel = '폴리선 [' + (polyItem.layer || polyItem.name) + ']';
+        newGroupKey = getFeatureGroupKey(polyItem.feature);
       }
     }
   }
 
-  // 2. 사진 객체 좌표 갱신
+  // 2. 사진 객체 좌표 및 조사완료 도면 그룹(이전 객체 복구 → 새 객체 회색 적용) 갱신
   var p = relocatingTarget.photo;
+  unregisterPhotoSurveyGroup(p);
   p.x = finalX;
   p.y = finalY;
+  p.targetGroupKey = newGroupKey;
+  registerPhotoSurveyGroup(p);
 
   // 3. 사진에 묶여 있는 사진번호 텍스트 및 제원 텍스트 마커 좌표 일괄 동기화
   if (relocatingTarget.numTextId) {
