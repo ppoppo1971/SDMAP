@@ -326,6 +326,14 @@
     }
     if (cached) {
       if (!isWrite) {
+        try {
+          if (typeof cached.queryPermission === 'function') {
+            var readPerm = await cached.queryPermission({ mode: 'read' });
+            if (readPerm !== 'granted') return null;
+          }
+        } catch (pe) {
+          return null;
+        }
         return cached;
       }
       try {
@@ -345,6 +353,14 @@
         _baseDirHandle = await loadSavedBaseDirHandle();
       }
       baseDir = _baseDirHandle;
+      if (baseDir && typeof baseDir.queryPermission === 'function') {
+        try {
+          var baseReadPerm = await baseDir.queryPermission({ mode: 'read' });
+          if (baseReadPerm !== 'granted') return null;
+        } catch (bpe) {
+          return null;
+        }
+      }
     } else {
       baseDir = await getBaseDirectory(true);
     }

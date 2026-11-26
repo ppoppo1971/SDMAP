@@ -2451,10 +2451,13 @@ function loadMetadataAndDisplay(dxfFile) {
     var project = res[0] || {};
     var loadedPhotos = res[1] || [];
 
-    // 로컬 파일시스템에 저장된 메타데이터가 있다면 자동 복원 및 동기화
+    // 로컬 파일시스템에 저장된 메타데이터가 있다면 자동 복원 및 동기화 (2.5초 안전 제한시간 적용)
     if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
       try {
-        var fsMeta = await window.localFs.loadMetadataFile(dxfFile);
+        var fsMeta = await Promise.race([
+          window.localFs.loadMetadataFile(dxfFile),
+          new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2500); })
+        ]);
         if (fsMeta && fsMeta.crs && fsMeta.crs !== currentCrs) {
           currentCrs = fsMeta.crs;
           if (typeof localStorage !== 'undefined') localStorage.setItem('dmap:crs', currentCrs);
@@ -7433,7 +7436,17 @@ function tryAutoLoadLastProject() {
   if (!lastDxfFile) return;
 
   showLoading(true);
-  window.localStore.loadProject(lastDxfFile).then(function (project) {
+  // 안전 해제 타이머: 어떤 예외나 브라우저 저장소 지연이 생겨도 '처리 중...' 화면에 절대 갇히지 않도록 보장
+  var safetyTimer = setTimeout(function () {
+    console.warn('[tryAutoLoadLastProject] 안전 제한시간 초과 — 로딩 화면 강제 해제');
+    showLoading(false);
+    if (!dxfData) showFileList();
+  }, 8000);
+
+  Promise.race([
+    window.localStore.loadProject(lastDxfFile),
+    new Promise(function (_, reject) { setTimeout(function () { reject(new Error('로컬 저장소 응답 지연')); }, 4000); })
+  ]).then(function (project) {
     if (project && project.dxfData) {
       // 데이터베이스에 저장되어 있는 도면 캐시 데이터로 복원
       var restoredImageRefs = (project.dxfImageRefs || []).map(function (r) {
@@ -7457,14 +7470,17 @@ function tryAutoLoadLastProject() {
     } else {
       // 도면 캐시가 비어있거나 수동 삭제되어 도면을 찾을 수 없는 경우
       localStorage.removeItem('dmap:lastDxfFile');
+      showFileList();
     }
   }).catch(function (err) {
     console.warn('이전 도면 자동 로드 실패:', err);
     localStorage.removeItem('dmap:lastDxfFile');
+    showFileList();
   }).finally(function () {
+    clearTimeout(safetyTimer);
     setTimeout(function () { 
       showLoading(false); 
-      checkPromptStorageFolder();
+      if (dxfData) checkPromptStorageFolder();
     }, 100);
   });
 }

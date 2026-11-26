@@ -1,4 +1,4 @@
-const CACHE_NAME = 'road-survey-v02-cache-v1';
+const CACHE_NAME = 'road-survey-v02-cache-v2';
 
 const PRECACHE_ASSETS = [
   './',
@@ -104,7 +104,9 @@ self.addEventListener('fetch', (event) => {
       .catch(() => {
         return caches.match(event.request).then((exactMatch) => {
           if (exactMatch) return exactMatch;
-          return caches.match(event.request, { ignoreSearch: true });
+          return caches.match(event.request, { ignoreSearch: true }).then((looseMatch) => {
+            return looseMatch || fetch(event.request);
+          });
         });
       })
   );
