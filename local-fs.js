@@ -252,7 +252,15 @@
     }
     if (cached) {
       if (!isWrite) {
-        // 읽기 전용 경로는 추가 디스크 I/O나 권한 요청 없이 즉시 캐시 핸들 반환 (SecurityError 원천 차단)
+        // 읽기 전용 경로: 권한이 이미 granted일 때만 반환 (안드로이드 크롬 미허용 핸들 대기 멈춤 차단)
+        try {
+          if (typeof cached.queryPermission === 'function') {
+            var readPerm = await cached.queryPermission({ mode: 'read' });
+            if (readPerm !== 'granted') return null;
+          }
+        } catch (pe) {
+          return null;
+        }
         return cached;
       }
       try {
@@ -269,11 +277,19 @@
     // 2. 루트 작업 폴더(예: 평택) 가져오기
     var baseDir = null;
     if (!isWrite) {
-      // 읽기 경로: 이미 로드된 핸들 재사용 (requestPermission 팝업 요청 회피)
+      // 읽기 경로: 이미 로드된 핸들 재사용하되 권한이 granted일 때만 접근
       if (!_baseDirHandle) {
         _baseDirHandle = await loadSavedBaseDirHandle();
       }
       baseDir = _baseDirHandle;
+      if (baseDir && typeof baseDir.queryPermission === 'function') {
+        try {
+          var basePerm = await baseDir.queryPermission({ mode: 'read' });
+          if (basePerm !== 'granted') return null;
+        } catch (bpe) {
+          return null;
+        }
+      }
     } else {
       // 쓰기 경로: 권한 확인 및 필요 시 요청
       baseDir = await getBaseDirectory(true);
