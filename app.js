@@ -1370,12 +1370,19 @@ function readAndParseDxfFromFolder(dxfFile, fileMapByBasename) {
   });
 }
 
+var selectedInputFolderName = ''; // 폴더 선택(#folder-input)으로 사용자가 새로 고른 폴더명
+
 function loadDxfFromFolder(files) {
   var arr = Array.from(files || []);
   var dxfFile = arr.filter(function (f) { return (f.name || '').toLowerCase().endsWith('.dxf'); })[0];
   if (!dxfFile) {
     alert('선택한 폴더에 DXF 파일이 없습니다.');
     return;
+  }
+  // 새로 선택한 폴더명 추출 (webkitRelativePath: "폴더명/도면.dxf")
+  selectedInputFolderName = '';
+  if (dxfFile.webkitRelativePath && dxfFile.webkitRelativePath.indexOf('/') !== -1) {
+    selectedInputFolderName = dxfFile.webkitRelativePath.split('/')[0].trim();
   }
   var fileMapByBasename = {};
   arr.forEach(function (f) {
@@ -1428,6 +1435,7 @@ function readAndParseSingleDxf(file) {
 
 function loadDxfFile(file) {
   if (!file || !file.name) return;
+  selectedInputFolderName = '';
   showLoading(true);
 
   // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈
@@ -2225,29 +2233,33 @@ function updateFileNameDisplay() {
   }
 
   var baseName = window.localFs.getBaseDirName() || '작업폴더';
+  var displayRootName = selectedInputFolderName || baseName;
 
   if (typeof window.localFs.checkFolderStatus === 'function' && dxfFileFullName) {
     window.localFs.checkFolderStatus(dxfFileFullName).then(function (status) {
       if (status === 'granted') {
+        var folderLabel = (selectedInputFolderName && selectedInputFolderName !== baseName && selectedInputFolderName !== drawingNameClean)
+          ? (selectedInputFolderName + ' (' + baseName + ' > ' + drawingNameClean + ')')
+          : (baseName + ' > ' + drawingNameClean);
         el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + ' (정상)</div>';
+          '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(folderLabel) + ' (정상)</div>';
       } else if (status === 'sub_not_created') {
         el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#e3f2fd; color:#0d47a1; border:1px solid #90caf9; cursor:pointer;" title="터치 시 도면 폴더 즉시 생성">🟡 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + ' (폴더 자동생성 대기)</div>';
+          '<div class="fn-line-folder" style="background:#e3f2fd; color:#0d47a1; border:1px solid #90caf9; cursor:pointer;" title="터치 시 도면 폴더 즉시 생성">🟡 📁 ' + escapeHtml(displayRootName) + ' &gt; ' + escapeHtml(drawingNameClean) + ' (폴더 자동생성 대기)</div>';
       } else if (status === 'prompt') {
         el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#fff3e0; color:#e65100; border:1px solid #ffcc80; cursor:pointer;" title="터치하여 쓰기 권한 허용">🟠 📁 ' + escapeHtml(baseName) + ' (권한 필요 - 터치)</div>';
+          '<div class="fn-line-folder" style="background:#fff3e0; color:#e65100; border:1px solid #ffcc80; cursor:pointer;" title="터치하여 쓰기 권한 허용">🟠 📁 ' + escapeHtml(displayRootName) + ' &gt; ' + escapeHtml(drawingNameClean) + ' (권한 필요 - 터치)</div>';
       } else {
         el.innerHTML = lineMainHtml +
-          '<div class="fn-line-folder" style="background:#ffebee; color:#c62828; border:1px solid #ef9a9a; cursor:pointer;" title="터치하여 저장 폴더 재연결">🔴 📁 폴더 미연결/삭제됨 (터치하여 설정)</div>';
+          '<div class="fn-line-folder" style="background:#ffebee; color:#c62828; border:1px solid #ef9a9a; cursor:pointer;" title="터치하여 저장 폴더 재연결">🔴 📁 ' + escapeHtml(displayRootName) + ' (폴더 미연결 - 터치하여 설정)</div>';
       }
     }).catch(function () {
       el.innerHTML = lineMainHtml +
-        '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + '</div>';
+        '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(displayRootName) + ' &gt; ' + escapeHtml(drawingNameClean) + '</div>';
     });
   } else {
     el.innerHTML = lineMainHtml +
-      '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(baseName) + ' &gt; ' + escapeHtml(drawingNameClean) + '</div>';
+      '<div class="fn-line-folder" style="background:#e8f5e9; color:#1b5e20; border:1px solid #a5d6a7;">🟢 📁 ' + escapeHtml(displayRootName) + ' &gt; ' + escapeHtml(drawingNameClean) + '</div>';
   }
 
   updateStorageFolderMenuLabel();
@@ -3296,16 +3308,45 @@ function toggleCameraMode() {
   }
 }
 
-/** 통합 사진 캡처 라우터 (저장소 상태 검증 후 설정된 모드에 따라 카메라 실행) */
+/** 통합 사진 캡처 라우터 (브라우저 사용자 제스처 차단 방지 및 촬영 중 상태 잠금 원천 해소) */
 function triggerCameraCapture() {
+  var canUseFastCam = (cameraModeSetting === 'fast' && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+
+  // 기본 카메라(<input type="file">)는 브라우저 보안 정책상 클릭 이벤트 내에서 '동기적으로 즉시' 실행해야 차단되지 않음!
+  if (!canUseFastCam) {
+    isCameraCapturing = true;
+    var input = getEl('camera-input');
+    if (input) {
+      // 안드로이드/iOS에서 기본 카메라 앱을 취소하고 돌아왔을 때 cancel 이벤트가 누락되어도 상태 자동 복구
+      var onReturnFocus = function () {
+        window.removeEventListener('focus', onReturnFocus);
+        setTimeout(function () {
+          if (isCameraCapturing) {
+            isCameraCapturing = false;
+            isAddingSubPhoto = false;
+          }
+        }, 1200);
+      };
+      window.addEventListener('focus', onReturnFocus, { once: true });
+      input.click();
+    } else {
+      isCameraCapturing = false;
+    }
+    return;
+  }
+
+  // 고속 즉시 촬영 모드: 저장소 확인 중 오류가 나도 isCameraCapturing이 절대 굳지 않도록 안전 처리
   isCameraCapturing = true;
-  if (window.localFs && typeof window.localFs.ensureStorageReady === 'function') {
+  if (window.localFs && window.localFs.isSupported() && typeof window.localFs.ensureStorageReady === 'function') {
     window.localFs.ensureStorageReady(dxfFileFullName).then(function (ready) {
       if (!ready) {
         isCameraCapturing = false;
         isAddingSubPhoto = false;
         return;
       }
+      launchCameraByMode();
+    }).catch(function (err) {
+      console.warn('[triggerCameraCapture] 저장소 확인 예외, 촬영 계속 진행:', err);
       launchCameraByMode();
     });
     return;
@@ -3318,7 +3359,11 @@ function launchCameraByMode() {
     openFastCameraModal(handleCapturedPhoto);
   } else {
     var input = getEl('camera-input');
-    if (input) input.click();
+    if (input) {
+      input.click();
+    } else {
+      isCameraCapturing = false;
+    }
   }
 }
 
@@ -3390,10 +3435,12 @@ function openFastCameraModal(callback) {
   }).catch(function (err) {
     console.warn('Fast camera getUserMedia failed, fallback to native camera:', err);
     closeFastCameraModal(false);
-    isCameraCapturing = true;
+    isCameraCapturing = false;
     showToast('인앱 카메라 실행 실패: 기본 카메라로 전환합니다.');
     var input = getEl('camera-input');
-    if (input) input.click();
+    if (input) {
+      try { input.click(); } catch (ce) {}
+    }
   });
 }
 
@@ -4355,8 +4402,6 @@ function showPhotoModal(photoId) {
   if (actionsEl) actionsEl.style.display = 'flex';
   if (noFileEl) noFileEl.style.display = 'none';
   if (addBtn) addBtn.style.display = (isNewSurvey && !hasSubPhotos) ? 'none' : 'inline-block';
-  var measureBtnEl = document.getElementById('photo-modal-measure-btn');
-  if (measureBtnEl) measureBtnEl.style.display = (isNewSurvey && !hasSubPhotos) ? 'none' : 'inline-flex';
   if (delBtn) delBtn.style.display = isNewSurvey ? 'none' : 'inline-block';
 
   var relocateBtn = document.getElementById('photo-modal-relocate');
@@ -4753,8 +4798,6 @@ function showDxfImageModal(ref) {
   if (actionsEl) actionsEl.style.display = 'none';
   var addBtn = getEl('photo-modal-add-btn');
   if (addBtn) addBtn.style.display = 'none';
-  var measureBtnEl = document.getElementById('photo-modal-measure-btn');
-  if (measureBtnEl) measureBtnEl.style.display = 'none';
   var thumbContainer = getEl('photo-modal-thumbnails');
   if (thumbContainer) thumbContainer.innerHTML = '';
   img.onclick = null;
@@ -4850,38 +4893,6 @@ function bindPhotoModal() {
       if (!editingPhotoId && !isNewSurvey) return;
       isAddingSubPhoto = true;
       triggerCameraCapture();
-    });
-  }
-
-  var measureBtn = document.getElementById('photo-modal-measure-btn');
-  if (measureBtn) {
-    measureBtn.addEventListener('click', function () {
-      if (editingDxfImageRef) {
-        showToast('참조 도면 이미지는 실측 대상이 아닙니다.');
-        return;
-      }
-      var imgEl = getEl('photo-modal-img');
-      if (!imgEl || !imgEl.src || imgEl.style.display === 'none') {
-        showToast('측정할 사진이 없습니다.');
-        return;
-      }
-      if (imgEl.alt === '로딩 중...') {
-        showToast('사진을 불러오는 중입니다. 잠시 후 다시 시도해 주세요.');
-        return;
-      }
-      if (window.PhotoMeasure) {
-        window.PhotoMeasure.open(imgEl.src, function (annotatedBlob) {
-          var file = new File([annotatedBlob], '치수실측_' + Date.now() + '.jpg', { type: 'image/jpeg' });
-          if (pendingFacilitySurvey && pendingFacilitySurvey.isNew) {
-            addSubPhotoToPendingNewSurvey(file);
-          } else if (editingPhotoId) {
-            addSubPhotoToCurrentPhoto(file);
-          }
-          if (typeof renderPhotoModalThumbnails === 'function') {
-            renderPhotoModalThumbnails();
-          }
-        });
-      }
     });
   }
 
@@ -7098,6 +7109,8 @@ function findNearbyFacilities(latLng, maxDistM) {
 }
 
 function showStreetlightBottomSheet(list, dxfCoords, latLng) {
+  // 새 롱프레스 시작 시 이전 촬영 플래그가 남아 바텀시트가 잠기는 현상 원천 차단
+  isCameraCapturing = false;
   var sheet = getEl('bottom-sheet-flow');
   var content = getEl('bottom-sheet-content');
   var title = getEl('bottom-sheet-title');
@@ -7260,18 +7273,22 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
     content.appendChild(emptyDiv);
   }
 
-  if (closeBtn && !closeBtn._bound) {
-    closeBtn.addEventListener('click', hideStreetlightBottomSheet);
-    closeBtn._bound = true;
+  if (closeBtn) {
+    closeBtn.onclick = function () {
+      hideStreetlightBottomSheet(true);
+    };
   }
 
   sheet.classList.add('active');
   pushModalHistoryState();
 }
 
-function hideStreetlightBottomSheet() {
-  if (typeof isCameraCapturing !== 'undefined' && isCameraCapturing) {
-    return; // 카메라 촬영 세션 중에는 바텀시트 데이터 및 상태 초기화 금지
+function hideStreetlightBottomSheet(force) {
+  if (!force && typeof isCameraCapturing !== 'undefined' && isCameraCapturing) {
+    return; // 실제 카메라 촬영 세션 중일 때만 외부 터치 초기화 방지
+  }
+  if (force) {
+    isCameraCapturing = false;
   }
   var sheet = getEl('bottom-sheet-flow');
   if (sheet) sheet.classList.remove('active');
@@ -7320,7 +7337,7 @@ function triggerStreetlightTextOnly(item, dxfCoords, latLng) {
 
 // 미감지 시설물 선택 및 일반사진 연동 팝업 (방안 1)
 function openFacilitySelectModal(dxfCoords, latLng) {
-  hideStreetlightBottomSheet();
+  hideStreetlightBottomSheet(true);
 
   var modal = document.getElementById('facility-select-modal');
   var closeBtn = document.getElementById('facility-select-close');
@@ -7338,6 +7355,7 @@ function openFacilitySelectModal(dxfCoords, latLng) {
   facKeys.sort(function (a, b) { return a.localeCompare(b, 'ko'); });
 
   facKeys.forEach(function (k) {
+    if (!cfg[k]) return;
     var opt = document.createElement('option');
     opt.value = k;
     opt.textContent = k + ' [' + (cfg[k].prefix || k) + ']';
@@ -7830,17 +7848,7 @@ window.addEventListener('popstate', function (e) {
   }
   isBackHistoryPushed = false;
 
-  // 0. 사진 정밀 실측 오버레이(#phm-overlay)가 열려 있으면 실측창만 닫고 밑의 사진 등록창은 안전하게 유지!
-  if (window.PhotoMeasure && typeof window.PhotoMeasure.isOpen === 'function' && window.PhotoMeasure.isOpen()) {
-    window.PhotoMeasure.close();
-    var pmCheck = document.getElementById('photo-modal');
-    if (pmCheck && pmCheck.classList.contains('active')) {
-      pushModalHistoryState();
-    }
-    return;
-  }
-
-  // 0-2. 추천 목록 팝업(#suggestion-picker-modal)이 사진 모달 위에 열려 있으면 팝업만 닫기
+  // 0. 추천 목록 팝업(#suggestion-picker-modal)이 사진 모달 위에 열려 있으면 팝업만 닫기
   var sugModal = document.getElementById('suggestion-picker-modal');
   if (sugModal && sugModal.classList.contains('active')) {
     sugModal.classList.remove('active');
@@ -7893,10 +7901,10 @@ window.addEventListener('popstate', function (e) {
     return;
   }
 
-  // 6. 바텀시트가 열려 있으면 닫기
+  // 6. 바텀시트가 열려 있으면 강제 닫기
   var bottomSheet = document.getElementById('bottom-sheet-flow');
   if (bottomSheet && bottomSheet.classList.contains('active')) {
-    hideStreetlightBottomSheet();
+    hideStreetlightBottomSheet(true);
     return;
   }
 

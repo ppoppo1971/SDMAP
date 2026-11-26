@@ -1,4 +1,4 @@
-const CACHE_NAME = 'road-survey-v02-cache-v2';
+const CACHE_NAME = 'road-survey-v02-cache-v3';
 
 const PRECACHE_ASSETS = [
   './',
@@ -8,8 +8,6 @@ const PRECACHE_ASSETS = [
   './facility-config.js',
   './facility-spec-engine.js',
   './dxf-to-geojson.js',
-  './photo-measure.js',
-  './photo-measure.css',
   './local-fs.js',
   './local-storage.js',
   './dxf-worker.js',

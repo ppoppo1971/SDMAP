@@ -581,16 +581,6 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     // [신규] 새 마커 추가 및 사진 복사/붙여넣기 컨트롤 초기화
     setupNewMarkerAndCopyPasteUI();
 
-    // 치수 실측 단추 이벤트 안전 바인딩
-    var panelMeasureBtn = document.getElementById('panel-photo-measure-btn');
-    if (panelMeasureBtn) {
-      panelMeasureBtn.addEventListener('click', launchPhotoMeasure);
-    }
-    var winMeasureBtn = document.getElementById('window-measure-btn');
-    if (winMeasureBtn) {
-      winMeasureBtn.addEventListener('click', launchPhotoMeasure);
-    }
-
     // 드래그 앤 드롭 바인딩 제거 완료
     // (텍스트 드래그 시 오작동으로 오버레이가 발생하는 현상 방지)
 
@@ -9406,112 +9396,6 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
     document.body.appendChild(popover);
     currentMiniPopover = popover;
-  }
-
-
-  // =========================================================================
-  // ★ [사진 치수 실측 모듈 연동 엔진 (지연 로딩 + 실제 로컬 폴더 JPG 영구 저장 + 제원칸 원클릭 입력)]
-  // =========================================================================
-  async function launchPhotoMeasure() {
-    if (!selectedPhotoId || !metadata || !metadata.photos) {
-      alert('치수를 실측할 사진을 먼저 지도에서 선택해 주세요.');
-      return;
-    }
-    var photo = getPhotoById(selectedPhotoId);
-    if (!photo) return;
-
-    var imgSrc = photoBlobUrls[photo.fileName] || '';
-    var modalImg = document.getElementById('image-modal-src');
-    if (modalImg && modalImg.src && modalImg.src.startsWith('blob:')) {
-      imgSrc = modalImg.src;
-    }
-    if (!imgSrc && photo.fileName) {
-      showLoading(true, '원본 사진 불러오는 중...');
-      imgSrc = await ensurePhotoUrl(photo.fileName);
-      showLoading(false);
-    }
-
-    if (!imgSrc) {
-      alert('이 마커에 연결된 사진 파일을 찾을 수 없습니다.');
-      return;
-    }
-
-    var fw = document.getElementById('floating-image-window');
-    var fwWasVisible = fw && (fw.style.display !== 'none');
-    if (fw) fw.style.display = 'none';
-    window._phmFwWasVisible = fwWasVisible;
-
-    var closeBtn = document.getElementById('phm-btn-close');
-    if (closeBtn && !closeBtn._restoreFwHooked) {
-      closeBtn._restoreFwHooked = true;
-      closeBtn.addEventListener('click', function () {
-        if (window._phmFwWasVisible) {
-          var w = document.getElementById('floating-image-window');
-          if (w) w.style.display = 'flex';
-          window._phmFwWasVisible = false;
-        }
-      });
-    }
-
-    if (window.PhotoMeasure) {
-      window.PhotoMeasure.open(imgSrc, async function (annotatedBlob) {
-        window._phmFwWasVisible = false;
-        var baseNum = photo.photoNumber || 'photo';
-        var newFileName = '치수실측_' + baseNum + '_' + Date.now() + '.jpg';
-        var file = new File([annotatedBlob], newFileName, { type: 'image/jpeg' });
-        photoBlobs[newFileName] = file;
-        photoBlobUrls[newFileName] = URL.createObjectURL(file);
-
-        // [V02 치명적 유실 해결] 작업 폴더(dirHandle)에 실제 .jpg 파일로 영구 기록!
-        if (dirHandle) {
-          try {
-            var fh = await dirHandle.getFileHandle(newFileName, { create: true });
-            var wr = await fh.createWritable();
-            await wr.write(annotatedBlob);
-            await wr.close();
-            photoFileEntries[newFileName] = fh;
-          } catch (diskErr) {
-            console.warn('치수실측 사진 디스크 저장 실패, 브라우저 다운로드로 백업:', diskErr);
-            var dlUrl = photoBlobUrls[newFileName];
-            var a = document.createElement('a');
-            a.href = dlUrl;
-            a.download = newFileName;
-            a.click();
-          }
-        }
-
-        if (!photo.subPhotos) photo.subPhotos = [];
-        photo.subPhotos.push({
-          fileName: newFileName,
-          type: '치수실측'
-        });
-
-        openPhotoViewerWithSiblings(photo, [photo]);
-        await saveMetadataToLocalFolder(metadata);
-        showUndoToast('📸 치수실측 증빙 사진(' + newFileName + ')이 작업 폴더에 영구 저장되었습니다!', '#34d399');
-      });
-
-      setTimeout(function () {
-        if (window.PhotoMeasure && typeof window.PhotoMeasure.fitToScreen === 'function') {
-          window.PhotoMeasure.fitToScreen();
-        }
-      }, 60);
-    } else {
-      alert('PhotoMeasure 모듈을 불러오지 못했습니다. 페이지를 새로고침(Ctrl+F5)해 주세요.');
-    }
-  }
-
-  // 치수 실측 단추 이벤트 바인딩 등록
-  function initMeasureButtons() {
-    var panelBtn = document.getElementById('panel-photo-measure-btn');
-    if (panelBtn) panelBtn.addEventListener('click', launchPhotoMeasure);
-    var winBtn = document.getElementById('window-measure-btn');
-    if (winBtn) winBtn.addEventListener('click', launchPhotoMeasure);
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initMeasureButtons);
-  } else {
-    initMeasureButtons();
   }
 
 
