@@ -53,8 +53,18 @@
         var req = store.get(dxfFile);
         req.onsuccess = function () {
           var record = req.result || { dxfFile: dxfFile };
-          record.texts = data.texts || [];
-          record.lastModified = data.lastModified || new Date().toISOString();
+          if (data && data.texts !== undefined) {
+            record.texts = data.texts || [];
+          } else if (!record.texts) {
+            record.texts = [];
+          }
+          if (data && data.manualGrayGroups !== undefined) {
+            record.manualGrayGroups = Array.isArray(data.manualGrayGroups) ? data.manualGrayGroups : [];
+          }
+          if (data && data.manualGrayCategories !== undefined) {
+            record.manualGrayCategories = Array.isArray(data.manualGrayCategories) ? data.manualGrayCategories : [];
+          }
+          record.lastModified = (data && data.lastModified) || new Date().toISOString();
           store.put(record);
         };
         tx.oncomplete = function () { resolve(true); };
@@ -231,12 +241,14 @@
           // 사진 일괄 삭제
           photos.forEach(function (p) { photoStore.delete(String(p.id)); });
 
-          // 프로젝트 텍스트 배열 비우기 및 도면 캐시 삭제
+          // 프로젝트 텍스트 배열 및 수동 회색 지정 데이터 비우기 (도면 형상 캐시는 보존)
           var req = projStore.get(dxfFile);
           req.onsuccess = function () {
             var project = req.result;
             if (project) {
               project.texts = [];
+              project.manualGrayGroups = [];
+              project.manualGrayCategories = [];
               // 도면 자체(DXF 형상 캐시)는 보존하여 도면 유지를 보장
               project.lastModified = new Date().toISOString();
               projStore.put(project);

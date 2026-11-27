@@ -987,12 +987,41 @@ function bindUI() {
     showToast('제원보기: ' + (showSpecTextToggle ? '켜짐' : '꺼짐'));
   });
 
+  var menuToggleSurveyedGray = document.getElementById('menu-toggle-surveyed-gray');
+  if (menuToggleSurveyedGray) {
+    menuToggleSurveyedGray.addEventListener('click', function () {
+      surveyedGrayVisible = !surveyedGrayVisible;
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('dmap:surveyedGray', surveyedGrayVisible);
+      }
+      var grayCb = document.getElementById('obj-vis-surveyed-gray');
+      if (grayCb) grayCb.checked = surveyedGrayVisible;
+      updateToggleStatuses();
+      refreshAllPhotoMarkerIcons();
+      refreshAllSurveyedStylesOnMap();
+      showToast('회색표시: ' + (surveyedGrayVisible ? '켜짐' : '꺼짐'));
+    });
+  }
+
+  var menuPolygonGrayBtn = document.getElementById('menu-polygon-gray');
+  if (menuPolygonGrayBtn) {
+    menuPolygonGrayBtn.addEventListener('click', function () {
+      slideMenu.classList.remove('active');
+      menuOverlay.classList.remove('active');
+      startPolygonGrayMode();
+    });
+  }
+
   function updateToggleStatuses() {
     var pNumEl = document.getElementById('menu-photo-number-status');
     var pSpecEl = document.getElementById('menu-spec-text-status');
+    var pGrayEl = document.getElementById('menu-surveyed-gray-status');
     if (pNumEl) pNumEl.textContent = '(' + (showPhotoNumberToggle ? '켜짐' : '꺼짐') + ')';
     if (pSpecEl) pSpecEl.textContent = '(' + (showSpecTextToggle ? '켜짐' : '꺼짐') + ')';
+    if (pGrayEl) pGrayEl.textContent = '(' + (surveyedGrayVisible ? '켜짐' : '꺼짐') + ')';
   }
+
+  window.updateToggleStatuses = updateToggleStatuses;
 
   // 초기 로딩 시점에 상태 레이블 반영
   updateToggleStatuses();
@@ -1064,6 +1093,7 @@ function bindUI() {
 
     var otherChanged = (prevRed !== photoMarkersVisible) || (prevBlue !== dxfImageMarkersVisible) || (prevText !== dxfTextVisible);
     if (prevGray !== surveyedGrayVisible) {
+      updateToggleStatuses();
       refreshAllPhotoMarkerIcons();
       if (!otherChanged) {
         refreshAllSurveyedStylesOnMap();
@@ -1076,6 +1106,7 @@ function bindUI() {
   if (objVisBlue) objVisBlue.addEventListener('change', syncObjectVisibilityFromCheckboxes);
   if (objVisText) objVisText.addEventListener('change', syncObjectVisibilityFromCheckboxes);
   if (objVisSurveyedGray) objVisSurveyedGray.addEventListener('change', syncObjectVisibilityFromCheckboxes);
+  bindObjectGrayModalControls();
 
   // 기존 menu-crs 및 file-crs-btn 이벤트 핸들러 제거 (HTML에서 삭제됨)
 
@@ -1224,6 +1255,7 @@ var doubleTapMaxDistM = 8;
 function bindDoubleTapZoom() {
   if (!map) return;
   google.maps.event.addListener(map, 'click', function (e) {
+    if (isPolygonGrayMode || isRelocatingMode) return;
     var latLng = e.latLng;
     if (!latLng) return;
     var now = Date.now();
@@ -1486,6 +1518,8 @@ function saveMetadataToLocalFs() {
     drawingFile: dxfFileFullName,
     crs: currentCrs || 'EPSG:5186',
     lastModified: new Date().toISOString(),
+    manualGrayGroups: Object.keys(manualGrayGroups || {}),
+    manualGrayCategories: Object.keys(manualGrayCategories || {}),
     photos: [],
     texts: (texts || []).map(function (t) {
       return {
@@ -1594,6 +1628,8 @@ async function exportCurrentProjectZip() {
     drawingFile: dxfFileFullName,
     crs: currentCrs || 'EPSG:5186',
     lastModified: new Date().toISOString(),
+    manualGrayGroups: Object.keys(manualGrayGroups || {}),
+    manualGrayCategories: Object.keys(manualGrayCategories || {}),
     photos: [],
     texts: (texts || []).map(function (t) {
       return {
@@ -1642,7 +1678,7 @@ async function exportCurrentProjectZip() {
       });
     }
   });
-  if (metadata.photos.length === 0 && metadata.texts.length === 0) {
+  if (metadata.photos.length === 0 && metadata.texts.length === 0 && metadata.manualGrayGroups.length === 0 && metadata.manualGrayCategories.length === 0) {
     alert('내보낼 조사 데이터가 없습니다.');
     return;
   }
@@ -1697,8 +1733,15 @@ async function exportCurrentProjectZip() {
 }
 
 function showFileList() {
+  if (isPolygonGrayMode) exitPolygonGrayMode(true);
   resetLastSpecs();
   surveyedGroupCounts = {};
+  manualGrayGroups = {};
+  manualGrayCategories = {};
+  polygonGrayUndoStack = [];
+  dxfGroupCategoryMap = {};
+  dxfCategoryGroupsMap = {};
+  dxfCategoryCounts = {};
   dxfGroupFeaturesMap = {};
   dxfRawGroupMap = {};
   dxfRawFeaturesSource = [];
@@ -1959,7 +2002,11 @@ function parseDxfTextAndBuildRefs(text) {
  */
 function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile, fromCache) {
   try {
+    if (isPolygonGrayMode) exitPolygonGrayMode(true);
     resetLastSpecs();
+    manualGrayGroups = {};
+    manualGrayCategories = {};
+    polygonGrayUndoStack = [];
     dxfData = dxfDataResult;
     dxfImageRefs = imageRefsWithFile;
     dxfFileName = dxfFileFullName = dxfFileNameStr;
@@ -2282,7 +2329,85 @@ var dxfRawFeaturesSource = []; // 순수 경량 GeoJSON 피처 배열 (초기 �
 var dxfRawGroupMap = {}; // groupKey -> rawFeature[] (전체 도면 그룹 즉시 색인)
 var dxfGroupFeaturesMap = {}; // groupKey ('insert_15' | 'ent_42') -> 실체화된 google.maps.Data.Feature[]
 var surveyedGroupCounts = {}; // groupKey -> 연결된 마커 개수 (참조 카운트)
+var dxfGroupCategoryMap = {}; // groupKey -> 도면 레이어/블록 분류명
+var dxfCategoryGroupsMap = {}; // 분류명 -> groupKey[]
+var dxfCategoryCounts = {}; // 분류명 -> 객체(블록/폴리선) 수
+var manualGrayGroups = {}; // 다각형 범위 선택으로 수동 회색 지정된 groupKey 맵
+var manualGrayCategories = {}; // 객체 표시 모달에서 회색 지정된 레이어/블록 분류명 맵
+var isPolygonGrayMode = false; // 다각형 범위 회색 지정 모드 활성 여부
+var polygonGrayVertices = []; // 현재 찍고 있는 다각형 꼭짓점 배열 [{ lat, lng }]
+var polygonGrayMarkers = []; // 다각형 꼭짓점 점 마커 배열
+var polygonGrayShape = null; // 다각형/선 미리보기 오버레이
+var polygonGrayMapClickListener = null; // 다각형 모드 전용 지도 클릭 리스너
+var polygonGrayUndoStack = []; // 최근 범위 회색 적용/복구 작업 되돌리기 스택
 var _detachedDataFactory = null; // 화면 밖 근접 탐색용 초경량 오프스크린 Feature 생성기
+
+function isStandaloneRawDxfTextFeature(rawFeat) {
+  if (!rawFeat || !rawFeat.geometry || rawFeat.geometry.type !== 'Point') return false;
+  var gKey = rawFeat._groupKey || (rawFeat.properties && rawFeat.properties._groupKey) || null;
+  if (gKey && gKey.indexOf('insert_') === 0) return false;
+  var props = rawFeat.properties || {};
+  if (props.blockName) return false;
+  var txt = props.text;
+  return txt != null && String(txt).trim() !== '';
+}
+
+function resolveRawGroupCategoryName(gKey, rawList) {
+  if (!gKey || !rawList || rawList.length === 0) return null;
+  var hasNonText = false;
+  for (var i = 0; i < rawList.length; i++) {
+    if (!isStandaloneRawDxfTextFeature(rawList[i])) {
+      hasNonText = true;
+      break;
+    }
+  }
+  if (!hasNonText) return null;
+
+  var rawLayer = '';
+  var rawBlock = '';
+  var entIdx = -1;
+  if (gKey.indexOf('insert_') === 0) {
+    entIdx = parseInt(gKey.substring(7), 10);
+  } else if (gKey.indexOf('ent_') === 0) {
+    entIdx = parseInt(gKey.substring(4), 10);
+  }
+  if (entIdx >= 0 && dxfData && Array.isArray(dxfData.entities) && dxfData.entities[entIdx]) {
+    var ent = dxfData.entities[entIdx];
+    if (ent.layer) rawLayer = String(ent.layer).trim();
+    if (ent.name && String(ent.type || '').toUpperCase() === 'INSERT') {
+      rawBlock = String(ent.name).trim();
+    }
+  }
+
+  var firstProps = rawList[0].properties || {};
+  if (!rawLayer && firstProps.layer) rawLayer = String(firstProps.layer).trim();
+  if (!rawBlock && firstProps.blockName) rawBlock = String(firstProps.blockName).trim();
+
+  // 익명 블록(*U..., *D..., A$C...)은 표시용 이름에서 제외
+  if (rawBlock && (rawBlock.charAt(0) === '*' || /^A\$C/i.test(rawBlock))) {
+    rawBlock = '';
+  }
+
+  var isDefaultLayer = (!rawLayer || rawLayer === '0' || rawLayer.toUpperCase() === 'DEFPOINTS');
+  if (isDefaultLayer) {
+    if (rawBlock) return rawBlock;
+    return rawLayer || '0';
+  }
+  // 레이어명이 영문/숫자 코드이고 블록명에 한글 의미명이 들어있는 경우 병기
+  if (rawBlock && rawBlock !== rawLayer && /[가-힣]/.test(rawBlock) && !/[가-힣]/.test(rawLayer)) {
+    return rawBlock + ' [' + rawLayer + ']';
+  }
+  return rawLayer;
+}
+
+function isGroupCurrentlyGray(groupKey) {
+  if (!surveyedGrayVisible || !groupKey) return false;
+  if (surveyedGroupCounts[groupKey] > 0) return true;
+  if (manualGrayGroups[groupKey] === true) return true;
+  var cat = dxfGroupCategoryMap[groupKey];
+  if (cat && manualGrayCategories[cat] === true) return true;
+  return false;
+}
 
 function computeRawFeatureGroupKey(rawFeat, idx) {
   if (!rawFeat) return null;
@@ -2394,12 +2519,12 @@ function applySingleGroupStyleOnMap(groupKey) {
   if (!groupKey || !map || !map.data || !dxfGroupFeaturesMap) return;
   var list = dxfGroupFeaturesMap[groupKey];
   if (!list || list.length === 0) return;
-  var shouldGray = surveyedGrayVisible && (surveyedGroupCounts[groupKey] > 0);
+  var shouldGray = isGroupCurrentlyGray(groupKey);
   for (var i = 0; i < list.length; i++) {
     var f = list[i];
     if (!f) continue;
     try {
-      if (shouldGray) {
+      if (shouldGray && !isStandaloneDxfTextFeature(f)) {
         map.data.overrideStyle(f, buildSurveyedFeatureStyle(f));
       } else {
         map.data.revertStyle(f);
@@ -2830,6 +2955,9 @@ function applyDxfToMap() {
   spatialIndexOversize = [];
   dxfRawFeaturesSource = [];
   dxfRawGroupMap = {};
+  dxfGroupCategoryMap = {};
+  dxfCategoryGroupsMap = {};
+  dxfCategoryCounts = {};
   dxfGoogleFeaturesSource = [];
   dxfGroupFeaturesMap = {};
   
@@ -2861,6 +2989,19 @@ function applyDxfToMap() {
           dxfRawGroupMap[gKey].push(rf);
         }
       }
+
+      // 3-B) 그룹별 도면 레이어/블록 분류 색인 구축 (사이드 메뉴 [객체 표시] & 다각형 필터용)
+      var rawGroupKeys = Object.keys(dxfRawGroupMap);
+      for (var gkIdx = 0; gkIdx < rawGroupKeys.length; gkIdx++) {
+        var gk = rawGroupKeys[gkIdx];
+        var catName = resolveRawGroupCategoryName(gk, dxfRawGroupMap[gk]);
+        if (catName) {
+          dxfGroupCategoryMap[gk] = catName;
+          if (!dxfCategoryGroupsMap[catName]) dxfCategoryGroupsMap[catName] = [];
+          dxfCategoryGroupsMap[catName].push(gk);
+          dxfCategoryCounts[catName] = (dxfCategoryCounts[catName] || 0) + 1;
+        }
+      }
       
       // 4) 순수 JS 좌표 배열 기반 초고속 공간 인덱스 구축
       try {
@@ -2874,10 +3015,10 @@ function applyDxfToMap() {
         rebuildSurveyedGroupsFromPhotos(true);
       }
       
-      // 5) 지도 데이터 스타일 지정 (화면 진입으로 지연 생성되는 피처도 조사완료 회색 즉시 반영)
+      // 5) 지도 데이터 스타일 지정 (화면 진입으로 지연 생성되는 피처도 조사완료·지정 회색 즉시 반영)
       map.data.setStyle(function (feature) {
         var gKey = getFeatureGroupKey(feature);
-        if (surveyedGrayVisible && gKey && surveyedGroupCounts[gKey] > 0 && !isStandaloneDxfTextFeature(feature)) {
+        if (isGroupCurrentlyGray(gKey) && !isStandaloneDxfTextFeature(feature)) {
           return buildSurveyedFeatureStyle(feature);
         }
         var geom = feature.getGeometry && feature.getGeometry();
@@ -2992,6 +3133,9 @@ function deleteDataForProject() {
     resetLastSpecs();
     texts = [];
     photos = [];
+    manualGrayGroups = {};
+    manualGrayCategories = {};
+    polygonGrayUndoStack = [];
     syncGlobalCollections();
     clearAllSurveyedGroups();
     
@@ -3278,6 +3422,14 @@ function buildConsoleReport() {
 function bindDxfDataLayerClick() {
   if (!map) return;
   map.data.addListener('click', function (e) {
+    if (isPolygonGrayMode) {
+      if (e && e.latLng) addPolygonGrayVertex(e.latLng);
+      return;
+    }
+    if (isRelocatingMode) {
+      if (e && e.latLng) executeRelocationAtLatLng(e.latLng);
+      return;
+    }
     if (Date.now() - lastLongPressEndTime < 600) return;
     var feature = e.feature;
     if (!feature) return;
@@ -3528,6 +3680,11 @@ function drawDxfImageMarkers() {
     });
     m.dxfImageRef = ref;
     m.addListener('click', function () {
+      if (isPolygonGrayMode) {
+        var rPos = m.getPosition && m.getPosition();
+        if (rPos) addPolygonGrayVertex(rPos);
+        return;
+      }
       if (Date.now() - lastLongPressEndTime < 600) return;
       showDxfImageModal(ref);
     });
@@ -3571,7 +3728,12 @@ function showObjectVisibilityModal() {
   blueCb.checked = dxfImageMarkersVisible;
   textCb.checked = dxfTextVisible;
   if (grayCb) grayCb.checked = surveyedGrayVisible;
+  var searchEl = document.getElementById('obj-gray-layer-search');
+  if (searchEl) searchEl.value = '';
+  renderObjectGrayLayerList('');
+  updatePolygonGraySummaryInModal();
   modal.classList.add('active');
+  pushModalHistoryState();
 }
 
 function hideObjectVisibilityModal() {
@@ -3583,6 +3745,9 @@ function loadMetadataAndDisplay(dxfFile) {
   if (!window.localStore) return Promise.resolve();
   photos = [];
   texts = [];
+  manualGrayGroups = {};
+  manualGrayCategories = {};
+  polygonGrayUndoStack = [];
   syncGlobalCollections();
   clearPhotoMarkers();
   clearTextMarkers();
@@ -3592,6 +3757,8 @@ function loadMetadataAndDisplay(dxfFile) {
   ]).then(async function (res) {
     var project = res[0] || {};
     var loadedPhotos = res[1] || [];
+    var loadedManualGroups = Array.isArray(project.manualGrayGroups) ? project.manualGrayGroups.slice() : null;
+    var loadedManualCats = Array.isArray(project.manualGrayCategories) ? project.manualGrayCategories.slice() : null;
 
     // 로컬 파일시스템에 저장된 메타데이터가 있다면 자동 복원 및 동기화 (2.5초 안전 제한시간 적용)
     if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
@@ -3600,6 +3767,24 @@ function loadMetadataAndDisplay(dxfFile) {
           window.localFs.loadMetadataFile(dxfFile),
           new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2500); })
         ]);
+        if (fsMeta) {
+          var needSyncGrayToDb = false;
+          if ((!loadedManualGroups || loadedManualGroups.length === 0) && Array.isArray(fsMeta.manualGrayGroups) && fsMeta.manualGrayGroups.length > 0) {
+            loadedManualGroups = fsMeta.manualGrayGroups.slice();
+            needSyncGrayToDb = true;
+          }
+          if ((!loadedManualCats || loadedManualCats.length === 0) && Array.isArray(fsMeta.manualGrayCategories) && fsMeta.manualGrayCategories.length > 0) {
+            loadedManualCats = fsMeta.manualGrayCategories.slice();
+            needSyncGrayToDb = true;
+          }
+          if (needSyncGrayToDb && window.localStore && window.localStore.saveProject) {
+            window.localStore.saveProject(dxfFile, {
+              manualGrayGroups: loadedManualGroups || [],
+              manualGrayCategories: loadedManualCats || [],
+              lastModified: fsMeta.lastModified || new Date().toISOString()
+            }).catch(function () {});
+          }
+        }
         if (fsMeta && fsMeta.photos && fsMeta.photos.length > 0) {
           var primaryMap = {};
           var orphanSubs = [];
@@ -3748,6 +3933,14 @@ function loadMetadataAndDisplay(dxfFile) {
         targetGroupKey: p.targetGroupKey || null
       });
     });
+    manualGrayGroups = {};
+    (loadedManualGroups || []).forEach(function (gk) {
+      if (gk) manualGrayGroups[String(gk)] = true;
+    });
+    manualGrayCategories = {};
+    (loadedManualCats || []).forEach(function (cn) {
+      if (cn) manualGrayCategories[String(cn)] = true;
+    });
     rebuildSurveyedGroupsFromPhotos();
     drawPhotoMarkers();
     drawTextMarkers();
@@ -3893,6 +4086,11 @@ function createPhotoMarker(p) {
   });
   m.photoId = p.id;
   m.addListener('click', function () {
+    if (isPolygonGrayMode) {
+      var mPos = m.getPosition && m.getPosition();
+      if (mPos) addPolygonGrayVertex(mPos);
+      return;
+    }
     if (Date.now() - lastLongPressEndTime < 600) return;
     var nearby = [];
     photos.forEach(function (other) {
@@ -4117,6 +4315,10 @@ function drawTextMarkers() {
       var tid = target && target.getAttribute ? target.getAttribute('data-text-id') : null;
       if (!tid) return;
       e.stopPropagation();
+      if (isPolygonGrayMode) {
+        if (target._latLng) addPolygonGrayVertex(target._latLng);
+        return;
+      }
       if (Date.now() - lastLongPressEndTime < 600) return;
       showTextModal(tid);
     });
@@ -4239,7 +4441,7 @@ function bindMapLongPress() {
     pendingLongPress = null;
   }
   function showMenuAt(clientX, clientY, latLng) {
-    if (!latLng) return;
+    if (!latLng || isPolygonGrayMode || isRelocatingMode) return;
     
     // 롱프레스가 실행된 타임스탬프를 갱신하여 600ms 이내의 후속 클릭(손가락 뗄 때) 이벤트 차단
     lastLongPressEndTime = Date.now();
@@ -4282,6 +4484,7 @@ function bindMapLongPress() {
   var isTouchDevice = typeof window !== 'undefined' && 'ontouchstart' in window;
   if (!isTouchDevice) {
     map.addListener('mousedown', function (e) {
+      if (isPolygonGrayMode || isRelocatingMode) return;
       var cX = e.domEvent && e.domEvent.clientX;
       var cY = e.domEvent && e.domEvent.clientY;
       pendingLongPress = { clientX: cX, clientY: cY, latLng: e.latLng };
@@ -4297,6 +4500,10 @@ function bindMapLongPress() {
   }
   if (mapEl) {
     mapEl.addEventListener('touchstart', function (e) {
+      if (isPolygonGrayMode || isRelocatingMode) {
+        cancelLongPress();
+        return;
+      }
       if (e.touches && e.touches.length >= 2) {
         cancelLongPress();
         return;
@@ -7180,12 +7387,23 @@ function openSuggestionPickerModal(targetInputId, fieldTitle, suggestions, field
     e.stopPropagation();
     if (e.target === modal) closeModal();
   };
-  modal.addEventListener('touchstart', function (e) {
-    e.stopPropagation();
-  }, { passive: true });
-  modal.addEventListener('mousedown', function (e) {
-    e.stopPropagation();
-  });
+  if (!modal._pickerEventsBound) {
+    modal._pickerEventsBound = true;
+    modal.addEventListener('touchstart', function (e) {
+      e.stopPropagation();
+    }, { passive: true });
+    modal.addEventListener('mousedown', function (e) {
+      e.stopPropagation();
+    });
+  }
+  if (!listEl._scrollTrackBound) {
+    listEl._scrollTrackBound = true;
+    listEl.addEventListener('scroll', function () {
+      listEl._lastScrollTime = Date.now();
+    }, { passive: true });
+  }
+  listEl.scrollTop = 0;
+  listEl._lastScrollTime = 0;
 
   // 최상단 직접 입력 옵션 (방안 1: 이모지 제외, 깔끔한 텍스트만 표시)
   var directItem = document.createElement('div');
@@ -7310,16 +7528,32 @@ function openSuggestionPickerModal(targetInputId, fieldTitle, suggestions, field
 
       var pressTimer = null;
       var isLongPressed = false;
-      var startX = 0, startY = 0;
+      var isTouchMoved = false;
+      var touchStartedWhileScrolling = false;
+      var suppressNextClick = false;
+      var startX = 0, startY = 0, startScrollTop = 0;
 
-      var handlePressStart = function (e) {
+      var handlePressStart = function (e, isTouch) {
         isLongPressed = false;
+        isTouchMoved = false;
+        suppressNextClick = false;
+        startScrollTop = listEl.scrollTop;
+        touchStartedWhileScrolling = isTouch && !!(listEl._lastScrollTime && (Date.now() - listEl._lastScrollTime < 150));
+
         if (e.touches && e.touches[0]) {
           startX = e.touches[0].clientX;
           startY = e.touches[0].clientY;
+        } else {
+          startX = e.clientX || 0;
+          startY = e.clientY || 0;
         }
+
+        if (touchStartedWhileScrolling) return;
+
         pressTimer = setTimeout(function () {
+          if (isTouchMoved || Math.abs(listEl.scrollTop - startScrollTop) > 2) return;
           isLongPressed = true;
+          itemEl.classList.remove('is-pressed');
           if (navigator.vibrate) {
             try { navigator.vibrate(50); } catch (vErr) {}
           }
@@ -7336,33 +7570,47 @@ function openSuggestionPickerModal(targetInputId, fieldTitle, suggestions, field
           clearTimeout(pressTimer);
           pressTimer = null;
         }
+        itemEl.classList.remove('is-pressed');
       };
 
       itemEl.addEventListener('touchstart', function (e) {
-        handlePressStart(e);
+        handlePressStart(e, true);
       }, { passive: true });
 
       itemEl.addEventListener('touchmove', function (e) {
         if (e.touches && e.touches[0]) {
           var dx = Math.abs(e.touches[0].clientX - startX);
           var dy = Math.abs(e.touches[0].clientY - startY);
-          if (dx > 10 || dy > 10) {
-            handlePressEnd(); // 스크롤 중 롱프레스 취소
+          var dScroll = Math.abs(listEl.scrollTop - startScrollTop);
+          if (dx > 8 || dy > 8 || dScroll > 2) {
+            isTouchMoved = true;
+            handlePressEnd(); // 스크롤 중 선택·롱프레스 모두 취소
           }
         }
       }, { passive: true });
 
+      itemEl.addEventListener('touchcancel', function () {
+        isTouchMoved = true;
+        handlePressEnd();
+      }, { passive: true });
+
       itemEl.addEventListener('touchend', function (e) {
         handlePressEnd();
-        if (!isLongPressed) {
-          e.preventDefault(); // 고스트 클릭 방지
-          applySelection(val);
+        var endScrollMoved = Math.abs(listEl.scrollTop - startScrollTop) > 2;
+        var recentlyScrolled = !!(listEl._lastScrollTime && (Date.now() - listEl._lastScrollTime < 150));
+        if (isTouchMoved || endScrollMoved || touchStartedWhileScrolling || recentlyScrolled || isLongPressed) {
+          suppressNextClick = true;
+          setTimeout(function () { suppressNextClick = false; }, 400);
+          return;
         }
+        itemEl.classList.add('is-pressed');
+        e.preventDefault(); // 고스트 클릭 방지
+        applySelection(val);
       });
 
       itemEl.addEventListener('mousedown', function (e) {
         if (e.button === 0) {
-          handlePressStart(e);
+          handlePressStart(e, false);
         }
       });
 
@@ -7376,8 +7624,10 @@ function openSuggestionPickerModal(targetInputId, fieldTitle, suggestions, field
 
       itemEl.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (isLongPressed) {
+        if (isLongPressed || isTouchMoved || suppressNextClick) {
           isLongPressed = false;
+          isTouchMoved = false;
+          suppressNextClick = false;
           return;
         }
         applySelection(val);
@@ -9026,10 +9276,10 @@ function openFacilitySelectModal(dxfCoords, latLng) {
   modal.classList.add('active');
 }
 
-// 입력란 포커스 시 키보드 가림 방지 스크롤 자동 조정
+// 입력란 포커스 시 키보드 가림 방지 스크롤 자동 조정 (SELECT 드롭다운은 네이티브 선택창 간섭 방지를 위해 제외)
 document.addEventListener('focusin', function (e) {
   var target = e.target;
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) {
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
     setTimeout(function () {
       if (typeof target.scrollIntoView === 'function') {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -9054,7 +9304,11 @@ function tryAutoLoadLastProject() {
     new Promise(function (_, reject) { setTimeout(function () { reject(new Error('로컬 저장소 응답 지연')); }, 3500); })
   ]).then(function (project) {
     if (project && project.dxfData) {
+      if (isPolygonGrayMode) exitPolygonGrayMode(true);
       resetLastSpecs();
+      manualGrayGroups = {};
+      manualGrayCategories = {};
+      polygonGrayUndoStack = [];
       // 데이터베이스에 저장되어 있는 도면 캐시 데이터로 복원
       var restoredImageRefs = (project.dxfImageRefs || []).map(function (r) {
         return { id: r.id, x: r.x, y: r.y, fileName: r.fileName, file: null };
@@ -9298,6 +9552,7 @@ document.addEventListener('DOMContentLoaded', function () {
 // ==========================================
 function startRelocatingPhotoMarker(photoId) {
   if (!photoId) return;
+  if (isPolygonGrayMode) exitPolygonGrayMode(true);
   var p = photos.filter(function (x) { return String(x.id) === String(photoId); })[0];
   if (!p) return;
 
@@ -9464,6 +9719,12 @@ function executeRelocationAtLatLng(latLng) {
 window.addEventListener('popstate', function (e) {
   isBackHistoryPushed = false;
 
+  // 0. 다각형 범위 회색 지정 모드 중이면 종료
+  if (isPolygonGrayMode) {
+    exitPolygonGrayMode(false);
+    return;
+  }
+
   // 1. 위치 변경 모드 중이면 취소
   if (isRelocatingMode) {
     cancelRelocatingMode();
@@ -9520,13 +9781,691 @@ window.addEventListener('popstate', function (e) {
   }
 });
 
-// 위치 재지정 배너 취소 버튼 이벤트 등록
+// 위치 재지정 배너 취소 버튼 및 다각형 범위 회색 지정 컨트롤 바 이벤트 등록
 document.addEventListener('DOMContentLoaded', function () {
   var cancelBtn = document.getElementById('relocation-cancel-btn');
   if (cancelBtn) {
     cancelBtn.addEventListener('click', cancelRelocatingMode);
   }
+  bindPolygonGrayBarEvents();
 });
+
+// ==========================================
+// [V03 방안 2] 객체 표시(레이어·블록별 회색 지정) & 다각형 범위 회색 지정 시스템
+// ==========================================
+function saveManualGrayState() {
+  if (!dxfFileFullName || !window.localStore) return;
+  var groupArr = Object.keys(manualGrayGroups || {});
+  var catArr = Object.keys(manualGrayCategories || {});
+  window.localStore.saveProject(dxfFileFullName, {
+    manualGrayGroups: groupArr,
+    manualGrayCategories: catArr,
+    lastModified: new Date().toISOString()
+  }).then(function () {
+    saveMetadataToLocalFs();
+  }).catch(function (err) {
+    console.warn('[saveManualGrayState] 저장 오류:', err);
+  });
+}
+
+function ensureGrayDisplayEnabledForManualAction() {
+  if (!surveyedGrayVisible) {
+    surveyedGrayVisible = true;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('dmap:surveyedGray', true);
+    }
+    var grayCb = document.getElementById('obj-vis-surveyed-gray');
+    if (grayCb) grayCb.checked = true;
+    if (typeof window.updateToggleStatuses === 'function') {
+      window.updateToggleStatuses();
+    }
+    refreshAllPhotoMarkerIcons();
+    refreshAllSurveyedStylesOnMap();
+  }
+}
+
+function applyCategoryGrayStyleOnMap(catName) {
+  if (!catName || !dxfCategoryGroupsMap[catName]) return;
+  var gList = dxfCategoryGroupsMap[catName];
+  for (var i = 0; i < gList.length; i++) {
+    applySingleGroupStyleOnMap(gList[i]);
+  }
+}
+
+function updatePolygonGraySummaryInModal() {
+  var rowEl = document.getElementById('obj-poly-gray-row');
+  var sumEl = document.getElementById('obj-poly-gray-summary');
+  if (!rowEl || !sumEl) return;
+  var keys = Object.keys(manualGrayGroups || {});
+  var validCount = 0;
+  var hasRaw = dxfRawGroupMap && Object.keys(dxfRawGroupMap).length > 0;
+  for (var i = 0; i < keys.length; i++) {
+    if (!hasRaw || dxfRawGroupMap[keys[i]]) validCount++;
+  }
+  if (validCount > 0) {
+    rowEl.style.display = 'flex';
+    sumEl.textContent = '다각형 범위 지정 회색: ' + validCount + '개';
+  } else {
+    rowEl.style.display = 'none';
+  }
+}
+
+function renderObjectGrayLayerList(filterKeyword) {
+  var listEl = document.getElementById('obj-gray-layer-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  var allCats = Object.keys(dxfCategoryCounts || {});
+  if (allCats.length === 0) {
+    var emptyMsg = document.createElement('div');
+    emptyMsg.style.cssText = 'font-size:12px; color:#888; text-align:center; padding:12px 0;';
+    emptyMsg.textContent = dxfData ? '선택 가능한 도면 객체가 없습니다.' : '열려 있는 도면이 없습니다.';
+    listEl.appendChild(emptyMsg);
+    return;
+  }
+
+  var kw = String(filterKeyword || '').trim().toLowerCase();
+  var filtered = allCats.filter(function (c) {
+    return !kw || c.toLowerCase().indexOf(kw) !== -1;
+  });
+
+  // 체크된 항목 우선 -> 한글/가나다순 정렬
+  filtered.sort(function (a, b) {
+    var aChecked = manualGrayCategories[a] === true ? 0 : 1;
+    var bChecked = manualGrayCategories[b] === true ? 0 : 1;
+    if (aChecked !== bChecked) return aChecked - bChecked;
+    return a.localeCompare(b, 'ko');
+  });
+
+  if (filtered.length === 0) {
+    var noMatch = document.createElement('div');
+    noMatch.style.cssText = 'font-size:12px; color:#888; text-align:center; padding:12px 0;';
+    noMatch.textContent = '검색 결과가 없습니다.';
+    listEl.appendChild(noMatch);
+    return;
+  }
+
+  var frag = document.createDocumentFragment();
+  filtered.forEach(function (catName) {
+    var count = dxfCategoryCounts[catName] || 0;
+    var lbl = document.createElement('label');
+    lbl.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 4px; border-bottom:1px solid #f0f0f0; cursor:pointer; font-size:13px;';
+
+    var leftWrap = document.createElement('div');
+    leftWrap.style.cssText = 'display:flex; align-items:center; gap:8px; min-width:0; flex:1;';
+
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = manualGrayCategories[catName] === true;
+    cb.addEventListener('change', function () {
+      if (cb.checked) {
+        manualGrayCategories[catName] = true;
+        ensureGrayDisplayEnabledForManualAction();
+      } else {
+        delete manualGrayCategories[catName];
+      }
+      applyCategoryGrayStyleOnMap(catName);
+      saveManualGrayState();
+      showToast('[' + catName + '] ' + (cb.checked ? '회색 지정됨' : '원래 색상 복구됨'));
+    });
+
+    var nameSpan = document.createElement('span');
+    nameSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#1f2937;';
+    nameSpan.textContent = catName;
+
+    var cntSpan = document.createElement('span');
+    cntSpan.style.cssText = 'font-size:11.5px; color:#6b7280; white-space:nowrap;';
+    cntSpan.textContent = count + '개';
+
+    leftWrap.appendChild(cb);
+    leftWrap.appendChild(nameSpan);
+    lbl.appendChild(leftWrap);
+    lbl.appendChild(cntSpan);
+    frag.appendChild(lbl);
+  });
+  listEl.appendChild(frag);
+}
+
+var _objectGrayModalBound = false;
+function bindObjectGrayModalControls() {
+  if (_objectGrayModalBound) return;
+  _objectGrayModalBound = true;
+
+  var searchEl = document.getElementById('obj-gray-layer-search');
+  if (searchEl) {
+    searchEl.addEventListener('input', function () {
+      renderObjectGrayLayerList(searchEl.value);
+    });
+  }
+
+  var clearLayerBtn = document.getElementById('obj-gray-layer-clear');
+  if (clearLayerBtn) {
+    clearLayerBtn.addEventListener('click', function () {
+      var prevCats = Object.keys(manualGrayCategories || {});
+      if (prevCats.length === 0) {
+        showToast('해제할 레이어·블록 회색 지정 항목이 없습니다.');
+        return;
+      }
+      manualGrayCategories = {};
+      for (var i = 0; i < prevCats.length; i++) {
+        applyCategoryGrayStyleOnMap(prevCats[i]);
+      }
+      saveManualGrayState();
+      renderObjectGrayLayerList(searchEl ? searchEl.value : '');
+      showToast('레이어·블록 회색 지정이 모두 해제되었습니다.');
+    });
+  }
+
+  var clearPolyBtn = document.getElementById('obj-poly-gray-clear');
+  if (clearPolyBtn) {
+    clearPolyBtn.addEventListener('click', function () {
+      var prevGroups = Object.keys(manualGrayGroups || {});
+      if (prevGroups.length === 0) return;
+      manualGrayGroups = {};
+      for (var i = 0; i < prevGroups.length; i++) {
+        applySingleGroupStyleOnMap(prevGroups[i]);
+      }
+      saveManualGrayState();
+      updatePolygonGraySummaryInModal();
+      showToast('다각형 범위 회색 지정(' + prevGroups.length + '개)이 초기화되었습니다.');
+    });
+  }
+}
+
+// --- 정밀 2D 다각형 내부 + 경계선 스침/교차 기하 판정 엔진 ---
+var POLY_TOUCH_EPS_DEG = 2e-8; // 약 2mm 허용 오차 (경계선 스침 완벽 감지)
+
+function isPointOnSegment2D(px, py, ax, ay, bx, by) {
+  var dx = bx - ax;
+  var dy = by - ay;
+  var lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-24) {
+    var d0 = (px - ax) * (px - ax) + (py - ay) * (py - ay);
+    return d0 <= POLY_TOUCH_EPS_DEG * POLY_TOUCH_EPS_DEG;
+  }
+  var t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  var cx = ax + t * dx;
+  var cy = ay + t * dy;
+  var distSq = (px - cx) * (px - cx) + (py - cy) * (py - cy);
+  return distSq <= POLY_TOUCH_EPS_DEG * POLY_TOUCH_EPS_DEG;
+}
+
+function isPointInOrOnPolygon2D(px, py, ring) {
+  var n = ring.length;
+  if (n < 3) return false;
+  for (var e = 0; e < n; e++) {
+    var a = ring[e];
+    var b = ring[(e + 1) % n];
+    if (isPointOnSegment2D(px, py, a[0], a[1], b[0], b[1])) return true;
+  }
+  var inside = false;
+  for (var i = 0, j = n - 1; i < n; j = i++) {
+    var xi = ring[i][0], yi = ring[i][1];
+    var xj = ring[j][0], yj = ring[j][1];
+    var intersect = ((yi > py) !== (yj > py)) &&
+      (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-30) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function doSegmentsIntersectOrTouch2D(ax, ay, bx, by, cx, cy, dx, dy) {
+  if (Math.max(ax, bx) + POLY_TOUCH_EPS_DEG < Math.min(cx, dx) ||
+      Math.min(ax, bx) - POLY_TOUCH_EPS_DEG > Math.max(cx, dx) ||
+      Math.max(ay, by) + POLY_TOUCH_EPS_DEG < Math.min(cy, dy) ||
+      Math.min(ay, by) - POLY_TOUCH_EPS_DEG > Math.max(cy, dy)) {
+    return false;
+  }
+  if (isPointOnSegment2D(ax, ay, cx, cy, dx, dy)) return true;
+  if (isPointOnSegment2D(bx, by, cx, cy, dx, dy)) return true;
+  if (isPointOnSegment2D(cx, cy, ax, ay, bx, by)) return true;
+  if (isPointOnSegment2D(dx, dy, ax, ay, bx, by)) return true;
+
+  var d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  var d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  var d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  var d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+
+  return (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+          ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)));
+}
+
+function doesCoordChainTouchOrEnterPolygon(chain, polyRing) {
+  if (!chain || chain.length === 0) return false;
+  var pLen = polyRing.length;
+  for (var i = 0; i < chain.length; i++) {
+    var pt = chain[i];
+    if (pt && isPointInOrOnPolygon2D(pt[0], pt[1], polyRing)) return true;
+  }
+  for (var s = 0; s < chain.length - 1; s++) {
+    var p1 = chain[s];
+    var p2 = chain[s + 1];
+    if (!p1 || !p2) continue;
+    for (var m = 0; m < pLen; m++) {
+      var q1 = polyRing[m];
+      var q2 = polyRing[(m + 1) % pLen];
+      if (doSegmentsIntersectOrTouch2D(p1[0], p1[1], p2[0], p2[1], q1[0], q1[1], q2[0], q2[1])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function doesRawFeatureTouchOrEnterPolygon(rawFeat, polyRing, polyBBox) {
+  if (!rawFeat || !rawFeat.geometry || isStandaloneRawDxfTextFeature(rawFeat)) return false;
+
+  // 블록 삽입점이 다각형 안/경계에 있으면 즉시 포함
+  var props = rawFeat.properties || {};
+  if (props.blockInsertX != null && props.blockInsertY != null) {
+    if (!rawFeat._cachedInsLngLat && window.DxfToGeoJSON) {
+      rawFeat._cachedInsLngLat = window.DxfToGeoJSON.dxfToLngLat(parseFloat(props.blockInsertX), parseFloat(props.blockInsertY));
+    }
+    var insLL = rawFeat._cachedInsLngLat;
+    if (insLL && insLL[0] >= polyBBox.minLng - POLY_TOUCH_EPS_DEG && insLL[0] <= polyBBox.maxLng + POLY_TOUCH_EPS_DEG &&
+        insLL[1] >= polyBBox.minLat - POLY_TOUCH_EPS_DEG && insLL[1] <= polyBBox.maxLat + POLY_TOUCH_EPS_DEG) {
+      if (isPointInOrOnPolygon2D(insLL[0], insLL[1], polyRing)) return true;
+    }
+  }
+
+  var b = getRawFeatureLatLngBounds(rawFeat);
+  if (!b) return false;
+  if (b.maxLng + POLY_TOUCH_EPS_DEG < polyBBox.minLng ||
+      b.minLng - POLY_TOUCH_EPS_DEG > polyBBox.maxLng ||
+      b.maxLat + POLY_TOUCH_EPS_DEG < polyBBox.minLat ||
+      b.minLat - POLY_TOUCH_EPS_DEG > polyBBox.maxLat) {
+    return false;
+  }
+
+  var gType = rawFeat.geometry.type;
+  var coords = rawFeat.geometry.coordinates;
+  if (!coords) return false;
+
+  if (gType === 'Point') {
+    return isPointInOrOnPolygon2D(coords[0], coords[1], polyRing);
+  }
+  if (gType === 'LineString') {
+    return doesCoordChainTouchOrEnterPolygon(coords, polyRing);
+  }
+  if (gType === 'Polygon') {
+    for (var r = 0; r < coords.length; r++) {
+      if (doesCoordChainTouchOrEnterPolygon(coords[r], polyRing)) return true;
+    }
+    // 닫힌 대형 도면 폴리곤 내부에 사용자 다각형이 통째로 들어간 경우까지 포착
+    if (coords[0] && coords[0].length >= 3 && polyRing[0]) {
+      if (isPointInOrOnPolygon2D(polyRing[0][0], polyRing[0][1], coords[0])) return true;
+    }
+  }
+  return false;
+}
+
+function computePolygonMatchedGroups() {
+  var result = { groups: [], byCategory: {} };
+  if (!polygonGrayVertices || polygonGrayVertices.length < 3 || !dxfRawFeaturesSource || !spatialIndex) {
+    return result;
+  }
+
+  var polyRing = [];
+  var minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  for (var i = 0; i < polygonGrayVertices.length; i++) {
+    var v = polygonGrayVertices[i];
+    polyRing.push([v.lng, v.lat]);
+    if (v.lng < minLng) minLng = v.lng;
+    if (v.lng > maxLng) maxLng = v.lng;
+    if (v.lat < minLat) minLat = v.lat;
+    if (v.lat > maxLat) maxLat = v.lat;
+  }
+  var polyBBox = { minLng: minLng, maxLng: maxLng, minLat: minLat, maxLat: maxLat };
+
+  var startLatCell = Math.floor(minLat / spatialIndexCellSize);
+  var endLatCell = Math.floor(maxLat / spatialIndexCellSize);
+  var startLngCell = Math.floor(minLng / spatialIndexCellSize);
+  var endLngCell = Math.floor(maxLng / spatialIndexCellSize);
+
+  var matchedMap = {};
+  function testRawList(list) {
+    if (!list) return;
+    for (var idx = 0; idx < list.length; idx++) {
+      var rf = list[idx];
+      if (!rf) continue;
+      var gk = rf._groupKey;
+      if (!gk || matchedMap[gk]) continue;
+      if (doesRawFeatureTouchOrEnterPolygon(rf, polyRing, polyBBox)) {
+        matchedMap[gk] = true;
+      }
+    }
+  }
+
+  var cellCount = (endLatCell - startLatCell + 1) * (endLngCell - startLngCell + 1);
+  if (cellCount <= SPATIAL_MAX_CELL_LOOP) {
+    for (var la = startLatCell; la <= endLatCell; la++) {
+      for (var ln = startLngCell; ln <= endLngCell; ln++) {
+        testRawList(spatialIndex[la + ',' + ln]);
+      }
+    }
+  } else {
+    Object.keys(spatialIndex).forEach(function (k) {
+      var comma = k.indexOf(',');
+      var la = parseInt(k.substring(0, comma), 10);
+      var ln = parseInt(k.substring(comma + 1), 10);
+      if (la >= startLatCell && la <= endLatCell && ln >= startLngCell && ln <= endLngCell) {
+        testRawList(spatialIndex[k]);
+      }
+    });
+  }
+  if (spatialIndexOversize && spatialIndexOversize.length > 0) {
+    testRawList(spatialIndexOversize);
+  }
+
+  var matchedKeys = Object.keys(matchedMap);
+  result.groups = matchedKeys;
+  for (var mIdx = 0; mIdx < matchedKeys.length; mIdx++) {
+    var gKey = matchedKeys[mIdx];
+    var cat = dxfGroupCategoryMap[gKey] || '기타';
+    if (!result.byCategory[cat]) result.byCategory[cat] = [];
+    result.byCategory[cat].push(gKey);
+  }
+  return result;
+}
+
+function clearPolygonGrayVisuals() {
+  for (var i = 0; i < polygonGrayMarkers.length; i++) {
+    if (polygonGrayMarkers[i] && polygonGrayMarkers[i].setMap) {
+      polygonGrayMarkers[i].setMap(null);
+    }
+  }
+  polygonGrayMarkers = [];
+  if (polygonGrayShape) {
+    polygonGrayShape.setMap(null);
+    polygonGrayShape = null;
+  }
+}
+
+function refreshPolygonGrayOverlayAndBar(customStatusMsg) {
+  clearPolygonGrayVisuals();
+  var statusEl = document.getElementById('poly-gray-status-text');
+  var selectEl = document.getElementById('poly-gray-filter-select');
+  var undoBtn = document.getElementById('poly-gray-undo-btn');
+
+  var n = polygonGrayVertices.length;
+  if (map && n > 0 && typeof google !== 'undefined' && google.maps) {
+    var vertexSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' +
+      '<circle cx="8" cy="8" r="6" fill="#0284c7" stroke="#ffffff" stroke-width="2"/></svg>';
+    var vIcon = {
+      url: 'data:image/svg+xml,' + encodeURIComponent(vertexSvg),
+      scaledSize: new google.maps.Size(13, 13),
+      anchor: new google.maps.Point(6.5, 6.5)
+    };
+    for (var i = 0; i < n; i++) {
+      var vm = new google.maps.Marker({
+        map: map,
+        position: polygonGrayVertices[i],
+        icon: vIcon,
+        clickable: false,
+        zIndex: 9999
+      });
+      polygonGrayMarkers.push(vm);
+    }
+
+    if (n === 2) {
+      polygonGrayShape = new google.maps.Polyline({
+        map: map,
+        path: polygonGrayVertices,
+        strokeColor: '#0284c7',
+        strokeOpacity: 0.9,
+        strokeWeight: 2.5,
+        clickable: false
+      });
+    } else if (n >= 3) {
+      polygonGrayShape = new google.maps.Polygon({
+        map: map,
+        paths: polygonGrayVertices,
+        strokeColor: '#0284c7',
+        strokeOpacity: 0.95,
+        strokeWeight: 2.5,
+        fillColor: '#0284c7',
+        fillOpacity: 0.14,
+        clickable: false
+      });
+    }
+  }
+
+  if (undoBtn) {
+    undoBtn.textContent = n > 0 ? '점 취소' : (polygonGrayUndoStack.length > 0 ? '되돌리기' : '점 취소');
+  }
+
+  if (n < 3) {
+    if (statusEl) {
+      if (customStatusMsg) {
+        statusEl.textContent = customStatusMsg;
+      } else if (n === 0) {
+        statusEl.textContent = '지도 위 꼭짓점을 3개 이상 터치하세요';
+      } else {
+        statusEl.textContent = n + '개 점 선택됨 (' + (3 - n) + '개 더 터치하여 다각형 완성)';
+      }
+    }
+    if (selectEl) {
+      selectEl.innerHTML = '<option value="__ALL__">전체 객체 (점 3개 이상 선택)</option>';
+    }
+    return;
+  }
+
+  var matched = computePolygonMatchedGroups();
+  var totalCnt = matched.groups.length;
+  if (statusEl) {
+    statusEl.textContent = customStatusMsg || (n + '개 점 · 범위 내/걸친 객체 ' + totalCnt + '개');
+  }
+
+  if (selectEl) {
+    var prevVal = selectEl.value || '__ALL__';
+    selectEl.innerHTML = '';
+
+    var allOpt = document.createElement('option');
+    allOpt.value = '__ALL__';
+    allOpt.textContent = '전체 객체 (' + totalCnt + '개)';
+    selectEl.appendChild(allOpt);
+
+    var catNames = Object.keys(matched.byCategory);
+    catNames.sort(function (a, b) {
+      var diff = matched.byCategory[b].length - matched.byCategory[a].length;
+      return diff !== 0 ? diff : a.localeCompare(b, 'ko');
+    });
+    catNames.forEach(function (cName) {
+      var opt = document.createElement('option');
+      opt.value = cName;
+      opt.textContent = cName + ' (' + matched.byCategory[cName].length + '개)';
+      selectEl.appendChild(opt);
+    });
+
+    if (prevVal !== '__ALL__' && matched.byCategory[prevVal]) {
+      selectEl.value = prevVal;
+    } else {
+      selectEl.value = '__ALL__';
+    }
+  }
+}
+
+function startPolygonGrayMode() {
+  if (!dxfData || !dxfRawFeaturesSource || dxfRawFeaturesSource.length === 0) {
+    alert('열려 있는 도면이 없습니다. 먼저 DXF 도면을 열어주세요.');
+    return;
+  }
+  ensureMap();
+  if (!map) return;
+
+  if (isRelocatingMode) cancelRelocatingMode();
+  hideContextMenu();
+  hideStreetlightBottomSheet();
+  hideObjectVisibilityModal();
+  if (mapTypeSelector) mapTypeSelector.classList.remove('show');
+
+  isPolygonGrayMode = true;
+  polygonGrayVertices = [];
+
+  if (polygonGrayMapClickListener) {
+    google.maps.event.removeListener(polygonGrayMapClickListener);
+    polygonGrayMapClickListener = null;
+  }
+  polygonGrayMapClickListener = map.addListener('click', function (e) {
+    if (!isPolygonGrayMode || !e || !e.latLng) return;
+    addPolygonGrayVertex(e.latLng);
+  });
+
+  var bar = document.getElementById('polygon-gray-bar');
+  if (bar) bar.style.display = 'flex';
+  refreshPolygonGrayOverlayAndBar();
+  pushModalHistoryState();
+  showToast('다각형 꼭짓점을 3개 이상 터치해 범위를 지정하세요.');
+}
+
+function exitPolygonGrayMode(silent) {
+  isPolygonGrayMode = false;
+  polygonGrayVertices = [];
+  clearPolygonGrayVisuals();
+  if (polygonGrayMapClickListener) {
+    google.maps.event.removeListener(polygonGrayMapClickListener);
+    polygonGrayMapClickListener = null;
+  }
+  var bar = document.getElementById('polygon-gray-bar');
+  if (bar) bar.style.display = 'none';
+  if (!silent) {
+    showToast('범위 회색 지정 모드를 종료했습니다.');
+  }
+}
+
+function addPolygonGrayVertex(latLng) {
+  if (!isPolygonGrayMode || !latLng) return;
+  var lat = typeof latLng.lat === 'function' ? latLng.lat() : latLng.lat;
+  var lng = typeof latLng.lng === 'function' ? latLng.lng() : latLng.lng;
+  if (!isFinite(lat) || !isFinite(lng)) return;
+  polygonGrayVertices.push({ lat: lat, lng: lng });
+  refreshPolygonGrayOverlayAndBar();
+}
+
+function executePolygonGrayAction(makeGray) {
+  if (!isPolygonGrayMode) return;
+  if (polygonGrayVertices.length < 3) {
+    showToast('먼저 지도에 꼭짓점을 3개 이상 터치해 다각형 범위를 만들어 주세요.');
+    return;
+  }
+
+  var matched = computePolygonMatchedGroups();
+  var selectEl = document.getElementById('poly-gray-filter-select');
+  var selCat = selectEl ? selectEl.value : '__ALL__';
+  var targetGroups = (selCat && selCat !== '__ALL__') ? (matched.byCategory[selCat] || []) : matched.groups;
+
+  if (!targetGroups || targetGroups.length === 0) {
+    showToast('지정한 다각형 범위에 걸친 대상 객체가 없습니다.');
+    return;
+  }
+
+  if (makeGray) {
+    ensureGrayDisplayEnabledForManualAction();
+  }
+
+  var undoChanges = [];
+  var stillGrayByOtherReason = 0;
+  for (var i = 0; i < targetGroups.length; i++) {
+    var gk = targetGroups[i];
+    var wasManual = manualGrayGroups[gk] === true;
+    if (makeGray) {
+      if (!wasManual) {
+        manualGrayGroups[gk] = true;
+        undoChanges.push({ groupKey: gk, prev: false });
+        applySingleGroupStyleOnMap(gk);
+      }
+    } else {
+      if (wasManual) {
+        delete manualGrayGroups[gk];
+        undoChanges.push({ groupKey: gk, prev: true });
+        applySingleGroupStyleOnMap(gk);
+      }
+      if (isGroupCurrentlyGray(gk)) {
+        stillGrayByOtherReason++;
+      }
+    }
+  }
+
+  if (undoChanges.length > 0) {
+    polygonGrayUndoStack.push(undoChanges);
+    if (polygonGrayUndoStack.length > 20) polygonGrayUndoStack.shift();
+    saveManualGrayState();
+  }
+
+  polygonGrayVertices = [];
+  var targetLabel = (selCat && selCat !== '__ALL__') ? ('[' + selCat + '] ') : '';
+  var doneMsg;
+  if (makeGray) {
+    doneMsg = targetLabel + targetGroups.length + '개 회색 적용 완료 (추가 범위 터치 또는 닫기)';
+    showToast(targetLabel + targetGroups.length + '개 객체를 회색으로 변경했습니다.');
+  } else {
+    doneMsg = targetLabel + undoChanges.length + '개 원색 복구 완료';
+    if (stillGrayByOtherReason > 0) {
+      showToast(undoChanges.length + '개 복구 완료 (' + stillGrayByOtherReason + '개는 조사마커·레이어 지정 상태 유지)');
+    } else {
+      showToast(targetLabel + targetGroups.length + '개 객체를 원래 색상으로 복구했습니다.');
+    }
+  }
+  refreshPolygonGrayOverlayAndBar(doneMsg);
+}
+
+function handlePolygonGrayUndo() {
+  if (!isPolygonGrayMode) return;
+  if (polygonGrayVertices.length > 0) {
+    polygonGrayVertices.pop();
+    refreshPolygonGrayOverlayAndBar();
+    return;
+  }
+  if (polygonGrayUndoStack.length === 0) {
+    showToast('되돌릴 점이나 이전 작업이 없습니다.');
+    return;
+  }
+  var lastBatch = polygonGrayUndoStack.pop();
+  for (var i = 0; i < lastBatch.length; i++) {
+    var item = lastBatch[i];
+    if (item.prev) {
+      manualGrayGroups[item.groupKey] = true;
+    } else {
+      delete manualGrayGroups[item.groupKey];
+    }
+    applySingleGroupStyleOnMap(item.groupKey);
+  }
+  saveManualGrayState();
+  refreshPolygonGrayOverlayAndBar('이전 범위 작업(' + lastBatch.length + '개)을 되돌렸습니다.');
+  showToast('이전 범위 작업(' + lastBatch.length + '개)을 되돌렸습니다.');
+}
+
+var _polygonGrayBarBound = false;
+function bindPolygonGrayBarEvents() {
+  if (_polygonGrayBarBound) return;
+  var applyBtn = document.getElementById('poly-gray-apply-btn');
+  var restoreBtn = document.getElementById('poly-gray-restore-btn');
+  var undoBtn = document.getElementById('poly-gray-undo-btn');
+  var closeBtn = document.getElementById('poly-gray-close-btn');
+  if (!applyBtn && !closeBtn) return;
+  _polygonGrayBarBound = true;
+
+  if (applyBtn) {
+    applyBtn.addEventListener('click', function () {
+      executePolygonGrayAction(true);
+    });
+  }
+  if (restoreBtn) {
+    restoreBtn.addEventListener('click', function () {
+      executePolygonGrayAction(false);
+    });
+  }
+  if (undoBtn) {
+    undoBtn.addEventListener('click', handlePolygonGrayUndo);
+  }
+  if (closeBtn) {
+    closeBtn.addEventListener('click', function () {
+      exitPolygonGrayMode(false);
+    });
+  }
+}
 
 
 

@@ -2742,6 +2742,37 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     var activeIdx = -1;
+    var isDropdownInteracting = false;
+
+    // [스크롤바 보호] 드롭다운 스크롤바 드래그·터치 스크롤 중 blur로 목록창이 닫히지 않도록 보호
+    if (!dropdown._scrollGuardBound) {
+      dropdown._scrollGuardBound = true;
+      dropdown.addEventListener('mousedown', function () {
+        isDropdownInteracting = true;
+        var onMouseUp = function () {
+          window.removeEventListener('mouseup', onMouseUp, true);
+          setTimeout(function () {
+            isDropdownInteracting = false;
+            if (dropdown.classList.contains('active') && document.activeElement !== input) {
+              isProgrammaticFocusing = true;
+              try { input.focus({ preventScroll: true }); } catch (fe) { try { input.focus(); } catch (fe2) {} }
+              setTimeout(function () { isProgrammaticFocusing = false; }, 100);
+            }
+          }, 80);
+        };
+        window.addEventListener('mouseup', onMouseUp, true);
+      });
+      dropdown.addEventListener('touchstart', function () {
+        isDropdownInteracting = true;
+        var onTouchEnd = function () {
+          window.removeEventListener('touchend', onTouchEnd, true);
+          window.removeEventListener('touchcancel', onTouchEnd, true);
+          setTimeout(function () { isDropdownInteracting = false; }, 180);
+        };
+        window.addEventListener('touchend', onTouchEnd, true);
+        window.addEventListener('touchcancel', onTouchEnd, true);
+      }, { passive: true });
+    }
 
     // 현재 표시 목록 렌더링
     function renderItems(filterText) {
@@ -2872,8 +2903,25 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           e.preventDefault();
         });
 
+        // 터치 모니터/태블릿 환경에서 스크롤 중 오선택 차단
+        var itemTouchMoved = false;
+        var itemTouchStartY = 0;
+        item.addEventListener('touchstart', function (e) {
+          itemTouchMoved = false;
+          if (e.touches && e.touches[0]) itemTouchStartY = e.touches[0].clientY;
+        }, { passive: true });
+        item.addEventListener('touchmove', function (e) {
+          if (e.touches && e.touches[0] && Math.abs(e.touches[0].clientY - itemTouchStartY) > 8) {
+            itemTouchMoved = true;
+          }
+        }, { passive: true });
+
         // 실제 클릭이 완전히 해제(완료)된 click 시점에 로직 실행
         item.addEventListener('click', function (e) {
+          if (itemTouchMoved) {
+            itemTouchMoved = false;
+            return;
+          }
           var finalVal = (val === '입력생략' || val === '삭제' || val === '--' || val === '옵션생략') ? '' : val;
           input.value = finalVal;
           input.dispatchEvent(new Event('input'));
@@ -2960,9 +3008,10 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       }
     });
 
-    // blur: 약간의 딜레이 후 닫기 (mousedown 선택 이벤트보다 늦게 처리)
+    // blur: 약간의 딜레이 후 닫기 (스크롤바 드래그·터치 스크롤 중에는 닫지 않음)
     input.addEventListener('blur', function () {
       setTimeout(function () {
+        if (isDropdownInteracting) return;
         hideDropdown();
       }, 180);
     });
