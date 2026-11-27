@@ -7,7 +7,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -51,8 +51,14 @@
       -moz-user-select: text !important;
       -ms-user-select: text !important;
     }
-    .app-container { display: flex; flex-direction: column; height: 100vh; }
-    .screen { display: flex; flex-direction: column; height: 100vh; }
+    .app-container { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+    .screen { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+    /* iOS Safari 입력칸 자동 확대 방지 (16px 미만 시 강제 줌인 차단, 안드로이드/PC 미영향) */
+    @supports (-webkit-touch-callout: none) {
+      input[type="text"], input[type="number"], input[type="search"], textarea, select {
+        font-size: 16px !important;
+      }
+    }
     .screen.hidden { display: none; }
     /* VMAP 참고: 뷰어가 숨겨져 있어도 #map이 크기를 유지하도록 (지도 타일 로드 위해) */
     #viewer-screen.hidden {
@@ -92,11 +98,11 @@
     /* 뷰어: 지도 전체 화면 */
     #viewer-screen .map-container { flex: 1; position: relative; overflow: hidden; }
     #map { width: 100%; height: 100%; min-height: 100%; touch-action: manipulation; }
-    #viewer-ui { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 10; }
+    #viewer-ui { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh; pointer-events: none; z-index: 10; }
     #viewer-ui.hidden { display: none; }
     #viewer-ui > * { pointer-events: auto; }
     .file-name-display {
-      position: fixed; top: 12px; left: 12px; color: #1C1C1E;
+      position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); left: 12px; color: #1C1C1E;
       z-index: 11; pointer-events: auto; cursor: pointer;
       max-width: calc(100vw - 80px); text-align: left;
       background: rgba(255, 255, 255, 0.95); padding: 4px 10px; border-radius: 10px;
@@ -140,7 +146,7 @@
       opacity: 0.8;
     }
     .hamburger-btn {
-      position: fixed; top: 20px; right: 20px; z-index: 12;
+      position: fixed; top: calc(20px + env(safe-area-inset-top, 0px)); right: 20px; z-index: 12;
       background: transparent;
       color: #8e24aa;
       border: none;
@@ -161,7 +167,7 @@
       box-shadow: 0 2px 8px rgba(0,0,0,0.2);
       background: rgba(142, 36, 170, 0.1);
     }
-    .zoom-controls-fixed { position: fixed; bottom: 20px; left: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 12; }
+    .zoom-controls-fixed { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); left: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 12; }
     .zoom-btn {
       background: transparent;
       color: #8e24aa;
@@ -185,7 +191,7 @@
       background: rgba(142, 36, 170, 0.1);
     }
     .scale-wrapper {
-      position: fixed; bottom: 20px; right: 20px; z-index: 12;
+      position: fixed; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); right: 20px; z-index: 12;
       display: inline-block;
     }
     .scale-display {
@@ -219,8 +225,8 @@
     /* vConsole 플로팅 배지 숨김: 콘솔은 햄버거 메뉴 > 콘솔로만 열기 */
     .vc-switch { display: none !important; }
     .slide-menu {
-      position: fixed; top: 0; right: -300px; width: 250px; height: 100vh; background: white;
-      box-shadow: -4px 0 12px rgba(0,0,0,0.3); z-index: 1001; transition: right 0.3s ease-out; padding-top: 80px;
+      position: fixed; top: 0; right: -300px; width: 250px; height: 100vh; height: 100dvh; background: white;
+      box-shadow: -4px 0 12px rgba(0,0,0,0.3); z-index: 1001; transition: right 0.3s ease-out; padding-top: calc(80px + env(safe-area-inset-top, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px);
       overflow-y: auto; -webkit-overflow-scrolling: touch;
     }
     .slide-menu.active { right: 0; }
@@ -291,8 +297,10 @@
       transform: translateY(100%);
       transition: transform 0.3s ease;
       max-height: 80vh;
+      max-height: 80dvh;
       overflow-y: auto;
-      padding: 20px;
+      -webkit-overflow-scrolling: touch;
+      padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0px));
       box-sizing: border-box;
     }
     .bottom-sheet.active {
@@ -661,7 +669,7 @@
     }
     /* 인앱 고속 즉시 촬영 카메라 뷰파인더 스타일 */
     .fast-camera-modal {
-      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; height: 100dvh;
       background: #000; z-index: 9999;
       display: flex; flex-direction: column; justify-content: space-between;
       overflow: hidden; user-select: none;
@@ -818,13 +826,13 @@
   </div>
 
   <!-- 마커 위치 재지정 안내 배너 -->
-  <div id="relocation-banner" style="display:none; position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:9000; background:linear-gradient(135deg, #1e1b4b, #312e81); color:#fff; padding:10px 18px; border-radius:30px; box-shadow:0 6px 20px rgba(0,0,0,0.35); font-size:13px; font-weight:bold; align-items:center; gap:12px; border:1px solid #818cf8;">
+  <div id="relocation-banner" style="display:none; position:fixed; top:calc(14px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); z-index:9000; background:linear-gradient(135deg, #1e1b4b, #312e81); color:#fff; padding:10px 18px; border-radius:30px; box-shadow:0 6px 20px rgba(0,0,0,0.35); font-size:13px; font-weight:bold; align-items:center; gap:12px; border:1px solid #818cf8;">
     <span id="relocation-banner-text">📍 새 위치를 지도에서 터치하세요 (블록/폴리선 스냅)</span>
     <button type="button" id="relocation-cancel-btn" style="background:rgba(255,255,255,0.2); border:none; color:#fff; padding:3px 10px; border-radius:12px; font-size:12px; cursor:pointer;">✕ 취소</button>
   </div>
 
   <!-- 다각형 범위 회색 지정 상단 플로팅 바 (방안 2) -->
-  <div id="polygon-gray-bar" style="display:none; position:fixed; top:10px; left:50%; transform:translateX(-50%); width:calc(100% - 20px); max-width:420px; z-index:9000; background:rgba(15, 23, 42, 0.95); color:#f8fafc; padding:10px 12px; border-radius:14px; box-shadow:0 8px 24px rgba(0,0,0,0.38); border:1px solid #475569; flex-direction:column; gap:8px; box-sizing:border-box;">
+  <div id="polygon-gray-bar" style="display:none; position:fixed; top:calc(10px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); width:calc(100% - 20px); max-width:420px; z-index:9000; background:rgba(15, 23, 42, 0.95); color:#f8fafc; padding:10px 12px; border-radius:14px; box-shadow:0 8px 24px rgba(0,0,0,0.38); border:1px solid #475569; flex-direction:column; gap:8px; box-sizing:border-box;">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
       <span id="poly-gray-status-text" style="font-size:12.5px; font-weight:bold; color:#e2e8f0; line-height:1.3;">지도 위 꼭짓점을 3개 이상 터치하세요</span>
       <button type="button" id="poly-gray-close-btn" style="background:rgba(255,255,255,0.15); border:none; color:#fff; padding:4px 10px; border-radius:8px; font-size:12px; font-weight:bold; cursor:pointer; white-space:nowrap;">✕ 닫기</button>
@@ -1305,7 +1313,7 @@
   <script src="dxf-to-geojson.js?v=2.0"></script>
   <!-- 사진 마커 클러스터링 (로컬 오프라인 즉시 로드) -->
   <script src="libs/markerclusterer.min.js"></script>
-  <script src="app.js?v=7.5"></script>
+  <script src="app.js?v=7.6"></script>
   <script>
     (function() {
       var key = window.DMAP_CONFIG && window.DMAP_CONFIG.GMAPS_API_KEY;

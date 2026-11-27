@@ -903,11 +903,46 @@ function ensureMap() {
   console.log('new_dmap: 지도 생성 완료 (뷰어 표시 후, 배경 없음 기본)');
 }
 
+function isIOSDevice() {
+  if (window.localFs && typeof window.localFs.isIOS === 'function') {
+    return window.localFs.isIOS();
+  }
+  return /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+var _iosOrientationPermRequested = false;
+var _iosBackupNoticeShown = false;
+
+function requestIOSOrientationPermissionIfNeeded() {
+  if (_iosOrientationPermRequested) return;
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    _iosOrientationPermRequested = true;
+    try {
+      DeviceOrientationEvent.requestPermission().then(function (state) {
+        if (state === 'granted' && fastCameraOrientationHandler) {
+          window.removeEventListener('deviceorientation', fastCameraOrientationHandler, true);
+          window.addEventListener('deviceorientation', fastCameraOrientationHandler, true);
+        }
+      }).catch(function () {});
+    } catch (e) {}
+  }
+}
+
 function bindUI() {
   if (localFileInput) {
+    // iOS Safari에서는 캐드 앱 미설치 시 accept=".dxf"로 인해 .dxf 파일이 회색 비활성화되므로 iOS에서만 제한 완화
+    if (isIOSDevice()) {
+      localFileInput.removeAttribute('accept');
+    }
     localFileInput.addEventListener('change', function (e) {
       var file = e.target && e.target.files[0];
       if (file) {
+        if (!/\.dxf$/i.test(file.name || '')) {
+          alert('DXF 도면 파일(.dxf)을 선택해 주세요.');
+          e.target.value = '';
+          return;
+        }
         pendingLoadFile = file;
         pendingLoadFolderFiles = null;
         showCrsModal();
@@ -917,6 +952,11 @@ function bindUI() {
   }
   var folderInput = document.getElementById('folder-input');
   if (folderInput) {
+    // iOS Safari는 webkitdirectory 폴더 선택 미지원 -> iOS에서는 다중 파일 선택(DXF+이미지 동시 선택)으로 자동 전환
+    if (isIOSDevice()) {
+      folderInput.removeAttribute('webkitdirectory');
+      folderInput.removeAttribute('directory');
+    }
     folderInput.addEventListener('change', function (e) {
       var files = e.target && e.target.files;
       if (files && files.length) {
@@ -1491,7 +1531,16 @@ function requireStorageReadySync() {
 // 저장 폴더 설정 관련 함수 (상단 표시줄 터치 시 멈춤 없이 즉시 모달 오픈)
 function handleStorageFolderSetting() {
   if (!window.localFs || !window.localFs.isSupported()) {
-    alert('현재 브라우저에서는 실제 폴더 저장 기능(File System Access API)을 지원하지 않습니다.\n조사 완료 후 우측 메뉴의 [ZIP 백업 내보내기]를 이용해 주세요.');
+    if (isIOSDevice()) {
+      alert(
+        '🍎 아이폰/아이패드(iOS) 저장 안내\n\n' +
+        '• 애플 iOS 보안 정책상 작업 폴더 실시간 저장이 지원되지 않아, 모든 사진과 제원은 앱 내부 저장소(IndexedDB)에 자동 보관됩니다.\n' +
+        '• 조사 완료 후 반드시 우측 [☰ 메뉴 → ZIP 백업 내보내기]로 파일 앱에 백업해 주세요.\n' +
+        '• Safari 하단 공유 버튼 → [홈 화면에 추가]로 설치해 사용하시면 데이터가 더욱 안전하게 보존됩니다.'
+      );
+    } else {
+      alert('현재 브라우저에서는 실제 폴더 저장 기능(File System Access API)을 지원하지 않습니다.\n조사 완료 후 우측 메뉴의 [ZIP 백업 내보내기]를 이용해 주세요.');
+    }
     return;
   }
   openStorageSetupModal({ allowChangeWhenReady: true });
@@ -2054,7 +2103,14 @@ function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile, fr
 
 // 도면 로드 후 저장 폴더 준비 상태 점검 및 전용 설정 모달 호출
 function checkPromptStorageFolder() {
-  if (!window.localFs || !window.localFs.isSupported() || !dxfFileFullName) return;
+  if (!dxfFileFullName) return;
+  if (!window.localFs || !window.localFs.isSupported()) {
+    if (isIOSDevice() && !_iosBackupNoticeShown) {
+      _iosBackupNoticeShown = true;
+      showToast('🍎 iOS 내부DB 모드: 조사 완료 후 [☰ → ZIP 백업 내보내기]를 이용해 주세요.');
+    }
+    return;
+  }
 
   var drawingNameClean = (dxfFileName || '도면').replace(/\.[^/.]+$/, '').trim();
   var baseName = window.localFs.getBaseDirName() || '';
@@ -3498,8 +3554,13 @@ function updateFileNameDisplay() {
   updateStorageFolderMenuLabel();
 
   if (!window.localFs || !window.localFs.isSupported()) {
-    el.innerHTML = lineMainHtml +
-      '<div class="fn-line-folder" style="background:#f5f5f5; color:#616161; border:1px solid #d0d0d0;">📁 내부DB 모드</div>';
+    if (isIOSDevice()) {
+      el.innerHTML = lineMainHtml +
+        '<div class="fn-line-folder" style="background:#eff6ff; color:#1d4ed8; border:1px solid #93c5fd; cursor:pointer;" title="터치하여 iOS 저장 및 ZIP 백업 안내 보기">🍎 내부DB 저장 (ZIP 백업 권장)</div>';
+    } else {
+      el.innerHTML = lineMainHtml +
+        '<div class="fn-line-folder" style="background:#f5f5f5; color:#616161; border:1px solid #d0d0d0;">📁 내부DB 모드</div>';
+    }
     return;
   }
 
@@ -4589,6 +4650,7 @@ function updateFastCameraOrientationUI() {
 }
 
 function toggleFastCameraOrientation() {
+  requestIOSOrientationPermissionIfNeeded();
   if (fastCameraOrientMode === 'auto') {
     fastCameraOrientMode = 'portrait';
     showToast('촬영 방향: 📱 세로 3:4 고정');
@@ -4748,6 +4810,7 @@ function launchNativeCameraInputFallback() {
 
 function launchCameraByMode() {
   if (cameraModeSetting === 'fast' && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+    requestIOSOrientationPermissionIfNeeded();
     openFastCameraModal(handleCapturedPhoto);
   } else {
     launchNativeCameraInputFallback();
@@ -4800,6 +4863,9 @@ function openFastCameraModal(callback) {
     window.addEventListener('orientationchange', fastCameraOrientationHandler, true);
   }
 
+  video.setAttribute('playsinline', 'true');
+  video.setAttribute('webkit-playsinline', 'true');
+
   var constraints = {
     video: {
       facingMode: { ideal: 'environment' },
@@ -4810,21 +4876,27 @@ function openFastCameraModal(callback) {
     audio: false
   };
 
-  navigator.mediaDevices.getUserMedia(constraints).then(function (stream) {
+  function startStreamOnVideo(stream) {
     fastCameraStream = stream;
     fastCameraTrack = stream.getVideoTracks()[0];
     video.srcObject = stream;
     video.play().catch(function (e) {
       console.warn('Video play warning:', e);
     });
-
     setupFastCameraCapabilities(fastCameraTrack, 1.0);
-  }).catch(function (err) {
-    console.warn('Fast camera getUserMedia failed, fallback to native camera:', err);
-    closeFastCameraModal(false);
-    isCameraCapturing = true;
-    showToast('인앱 카메라 실행 실패: 기본 카메라로 전환합니다.');
-    launchNativeCameraInputFallback();
+  }
+
+  navigator.mediaDevices.getUserMedia(constraints).then(startStreamOnVideo).catch(function (err) {
+    // iOS Safari 등에서 고해상도/비율 제약이 거절될 경우 기본 후면 카메라 제약으로 1회 재시도
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then(startStreamOnVideo)
+      .catch(function (err2) {
+        console.warn('Fast camera getUserMedia failed, fallback to native camera:', err, err2);
+        closeFastCameraModal(false);
+        isCameraCapturing = true;
+        showToast('인앱 카메라 실행 실패: 기본 카메라로 전환합니다.');
+        launchNativeCameraInputFallback();
+      });
   });
 }
 
