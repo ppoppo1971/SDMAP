@@ -4510,19 +4510,14 @@ function bindMapLongPress() {
     var dxfCoords = latLngToDxf(latLng);
     if (!dxfCoords) return;
 
-    // 2m 이내 시설물 탐색
-    var nearby = findNearbyFacilities(latLng, 2.0);
-    nearby = nearby.filter(function (item) {
-      // 1. 유효한 시설물 유형인지 필터링 (엑셀 B열 detectionLayers 매칭 지원)
-      return getMatchingFacilities(item.name, item.layer).length > 0;
-    });
+    // [V04 방안 2] 2m 이내 모든 유효 도면 객체 탐색 (문자·숨김 객체 제외, 엑셀 등록/미등록 모두 거리순 정렬)
+    var nearby = findNearbyFacilities(latLng, 2.0, { excludeTextAndHidden: true });
 
-    // 거리순 정렬
+    // 거리순 정렬 유지 후 바텀시트 호출
     nearby.sort(function (a, b) {
       return a.distance - b.distance;
     });
 
-    // 항상 바텀시트 호출 (방안 1)
     showStreetlightBottomSheet(nearby, dxfCoords, latLng);
   }
   function latLngFromClient(clientX, clientY) {
@@ -5611,11 +5606,12 @@ function addPhotoAtPosition(xy, file) {
   var nextPhotoNum = getNextPhotoNumber();
 
   function finish(blob) {
+    var resolvedGroupKey = (xy && xy.targetGroupKey) || findExactGroupKeyAtDxf(xy.x, xy.y);
     pendingFacilitySurvey = {
       isNew: true,
       x: xy.x,
       y: xy.y,
-      targetGroupKey: findExactGroupKeyAtDxf(xy.x, xy.y),
+      targetGroupKey: resolvedGroupKey,
       facilityType: pendingFacilityType || '일반시설물',
       suggestedNum: nextPhotoNum,
       subPhotos: [
@@ -8312,42 +8308,77 @@ function renderMultiAttributeCard(container, type, cachedVals, prefixIdUnique) {
 }
 
 // 다중 속성 일괄 제원 입력 바텀 시트 구현
+// 선택한 도면 객체(블록 삽입점 또는 폴리선 최근접점)의 스냅 좌표 및 고유 그룹키(targetGroupKey) 통합 계산기
+function resolveSnappedDxfTarget(item, fallbackDxfCoords) {
+  var outX = (fallbackDxfCoords && typeof fallbackDxfCoords.x === 'number') ? fallbackDxfCoords.x : 0;
+  var outY = (fallbackDxfCoords && typeof fallbackDxfCoords.y === 'number') ? fallbackDxfCoords.y : 0;
+  var outGroupKey = null;
+
+  if (item) {
+    var feature = item.feature || null;
+    if (item.bx != null && item.by != null && isFinite(parseFloat(item.bx)) && isFinite(parseFloat(item.by))) {
+      outX = parseFloat(item.bx);
+      outY = parseFloat(item.by);
+    } else if (feature) {
+      var fBx = feature.getProperty && feature.getProperty('blockInsertX');
+      var fBy = feature.getProperty && feature.getProperty('blockInsertY');
+      if (fBx != null && fBy != null && isFinite(parseFloat(fBx)) && isFinite(parseFloat(fBy))) {
+        outX = parseFloat(fBx);
+        outY = parseFloat(fBy);
+      } else if (item.coord) {
+        var backDxf = latLngToDxf(item.coord);
+        if (backDxf) {
+          outX = backDxf.x;
+          outY = backDxf.y;
+        }
+      } else {
+        var geom = feature.getGeometry && feature.getGeometry();
+        if (geom && geom.getType && geom.getType() === 'Point') {
+          var geomLatLng = geom.get();
+          var ptDxf = latLngToDxf(geomLatLng);
+          if (ptDxf) {
+            outX = ptDxf.x;
+            outY = ptDxf.y;
+          }
+        }
+      }
+    } else if (item.coord) {
+      var coordDxf = latLngToDxf(item.coord);
+      if (coordDxf) {
+        outX = coordDxf.x;
+        outY = coordDxf.y;
+      }
+    }
+
+    outGroupKey = item.groupKey || (feature ? getFeatureGroupKey(feature) : null) || null;
+  }
+
+  if (!outGroupKey) {
+    outGroupKey = findExactGroupKeyAtDxf(outX, outY);
+  }
+
+  return {
+    x: outX,
+    y: outY,
+    targetGroupKey: outGroupKey
+  };
+}
+
 // 다중 속성 일괄 제원 입력 바텀 시트 구현 (showPhotoModal과 단일 통합 엔진으로 연동하여 중복 제거 및 무결성 보장)
 function showStreetlightInputForm(fileBlob, item, dxfCoords, latLng) {
   clearDomCache();
   var sheet = getEl('bottom-sheet-flow');
   if (sheet) sheet.classList.remove('active');
 
-  var insertionDxf = dxfCoords || { x: 0, y: 0 };
-  var feature = item && item.feature;
-  if (feature) {
-    var bx = feature.getProperty('blockInsertX');
-    var by = feature.getProperty('blockInsertY');
-    if (bx != null && by != null) {
-      insertionDxf = { x: parseFloat(bx), y: parseFloat(by) };
-    } else if (item && item.coord) {
-      var backDxf = latLngToDxf(item.coord);
-      if (backDxf) insertionDxf = backDxf;
-    } else {
-      var geom = feature.getGeometry && feature.getGeometry();
-      if (geom && geom.getType() === 'Point') {
-        var geomLatLng = geom.get();
-        var backDxf = latLngToDxf(geomLatLng);
-        if (backDxf) insertionDxf = backDxf;
-      }
-    }
-  }
-
+  var snapped = resolveSnappedDxfTarget(item, dxfCoords);
   var targetType = pendingFacilityType || (item && item.facilityType) || (item && item.type) || (item && item.name) || '일반시설물';
   var nextPhotoNum = getNextPhotoNumber();
 
-  var exactGroupKey = feature ? getFeatureGroupKey(feature) : findExactGroupKeyAtDxf(insertionDxf.x, insertionDxf.y);
-
   pendingFacilitySurvey = {
     isNew: true,
-    x: insertionDxf.x,
-    y: insertionDxf.y,
-    targetGroupKey: exactGroupKey,
+    x: snapped.x,
+    y: snapped.y,
+    targetGroupKey: snapped.targetGroupKey,
     facilityType: targetType,
     suggestedNum: nextPhotoNum,
     subPhotos: fileBlob ? [{ subIndex: 0, blob: fileBlob, file: fileBlob }] : []
@@ -8869,8 +8900,96 @@ function getLatLngDistanceM(p1, p2) {
   return R * c;
 }
 
-function findNearbyFacilities(latLng, maxDistM) {
+function isDxfEntityStandaloneTextByGroupKey(gKey) {
+  if (!gKey || gKey.indexOf('ent_') !== 0) return false;
+  var entIdx = parseInt(gKey.substring(4), 10);
+  if (entIdx >= 0 && dxfData && Array.isArray(dxfData.entities) && dxfData.entities[entIdx]) {
+    var t = String(dxfData.entities[entIdx].type || '').toUpperCase();
+    if (t === 'TEXT' || t === 'MTEXT' || t === 'ATTDEF' || t === 'ATTRIB') return true;
+  }
+  return false;
+}
+
+function isDxfFeatureHiddenOrExcluded(feature, gKey, geomType, onlyScreenVisible) {
+  if (onlyScreenVisible) {
+    if (map && typeof map.getZoom === 'function' && map.getZoom() < DXF_RENDER_MIN_ZOOM) {
+      return true;
+    }
+    if (geomType === 'Point' && !dxfTextVisible) {
+      return true;
+    }
+  }
+  if (feature && feature.getProperty && feature.getProperty('visible') === false) {
+    return true;
+  }
+  if (gKey && dxfData && Array.isArray(dxfData.entities)) {
+    var entIdx = -1;
+    if (gKey.indexOf('insert_') === 0) {
+      entIdx = parseInt(gKey.substring(7), 10);
+    } else if (gKey.indexOf('ent_') === 0) {
+      entIdx = parseInt(gKey.substring(4), 10);
+    }
+    if (entIdx >= 0 && dxfData.entities[entIdx]) {
+      var ent = dxfData.entities[entIdx];
+      if (ent.visible === false || ent.inPaperSpace === true) return true;
+    }
+  }
+  return false;
+}
+
+function resolveParentBlockInfo(gKey, fallbackLayer, fallbackBlockName, fallbackBx, fallbackBy) {
+  var outLayer = fallbackLayer || '';
+  var outBlock = fallbackBlockName || '';
+  var outBx = fallbackBx != null ? parseFloat(fallbackBx) : null;
+  var outBy = fallbackBy != null ? parseFloat(fallbackBy) : null;
+
+  if (gKey && gKey.indexOf('insert_') === 0) {
+    var entIdx = parseInt(gKey.substring(7), 10);
+    if (entIdx >= 0 && dxfData && Array.isArray(dxfData.entities) && dxfData.entities[entIdx]) {
+      var ent = dxfData.entities[entIdx];
+      if (ent.layer && String(ent.layer).trim() !== '' && String(ent.layer).trim() !== '0') {
+        outLayer = String(ent.layer).trim();
+      } else if (!outLayer && ent.layer) {
+        outLayer = String(ent.layer).trim();
+      }
+      if (ent.name && String(ent.type || '').toUpperCase() === 'INSERT') {
+        var topBlockName = String(ent.name).trim();
+        outBlock = topBlockName;
+        // 중첩 블록 조각 대신 최상위 블록의 실제 월드 삽입점(blockInsertX/Y) 우선 확보
+        var rawList = dxfRawGroupMap && dxfRawGroupMap[gKey];
+        if (rawList && rawList.length > 0) {
+          for (var rIdx = 0; rIdx < rawList.length; rIdx++) {
+            var rp = rawList[rIdx] && rawList[rIdx].properties;
+            if (rp && rp.blockName === topBlockName && rp.blockInsertX != null && rp.blockInsertY != null) {
+              outBx = parseFloat(rp.blockInsertX);
+              outBy = parseFloat(rp.blockInsertY);
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  return {
+    layer: outLayer,
+    blockName: outBlock,
+    bx: (outBx != null && isFinite(outBx)) ? outBx : null,
+    by: (outBy != null && isFinite(outBy)) ? outBy : null
+  };
+}
+
+function getMatchingFacilitiesForItem(item) {
+  if (!item) return [];
+  var matched = getMatchingFacilities(item.name, item.layer);
+  if (matched.length === 0 && (item.rawBlockName || item.rawLayer)) {
+    matched = getMatchingFacilities(item.rawBlockName || item.name, item.rawLayer || item.layer);
+  }
+  return matched;
+}
+
+function findNearbyFacilities(latLng, maxDistM, options) {
   if (!map || !map.data) return [];
+  var excludeTextAndHidden = !!(options && options.excludeTextAndHidden);
   
   var list = [];
   var candidates = [];
@@ -8878,6 +8997,9 @@ function findNearbyFacilities(latLng, maxDistM) {
   // 공간 인덱스가 아직 빌드되지 않은 경우 초기화
   if (!spatialIndex) {
     buildSpatialIndex();
+  }
+  if (excludeTextAndHidden && typeof map.getZoom === 'function' && map.getZoom() < DXF_RENDER_MIN_ZOOM) {
+    return [];
   }
   
   var lat = typeof latLng.lat === 'function' ? latLng.lat() : latLng.lat;
@@ -8904,6 +9026,14 @@ function findNearbyFacilities(latLng, maxDistM) {
     var fid = rawFeat._fid;
     if (!fid || seenIds[fid]) return;
     seenIds[fid] = true;
+
+    if (excludeTextAndHidden) {
+      if (isStandaloneRawDxfTextFeature(rawFeat)) return;
+      var rawGKey = rawFeat._groupKey || (rawFeat.properties && rawFeat.properties._groupKey) || null;
+      if (isDxfEntityStandaloneTextByGroupKey(rawGKey)) return;
+      var rawGType = rawFeat.geometry && rawFeat.geometry.type;
+      if (rawGType === 'Point' && !dxfTextVisible) return;
+    }
 
     var b = rawFeat._bounds || getRawFeatureLatLngBounds(rawFeat);
     if (b) {
@@ -8934,11 +9064,20 @@ function findNearbyFacilities(latLng, maxDistM) {
     }
   }
   
+  var byGroupMap = {};
+
   // 후보군에 대해서만 거리 연산 실행 (전체 순회 대비 속도 비약적 향상)
   candidates.forEach(function (feature) {
     var geom = feature.getGeometry && feature.getGeometry();
     if (!geom || !geom.getType) return;
     var type = geom.getType();
+    var gKey = getFeatureGroupKey(feature);
+
+    if (excludeTextAndHidden) {
+      if (isStandaloneDxfTextFeature(feature) || isDxfEntityStandaloneTextByGroupKey(gKey)) return;
+      if (isDxfFeatureHiddenOrExcluded(feature, gKey, type, true)) return;
+    }
+
     var dist = Infinity;
     var coords = [];
 
@@ -8977,31 +9116,55 @@ function findNearbyFacilities(latLng, maxDistM) {
     }
 
     if (dist <= maxDistM) {
-      var layerName = feature.getProperty('layer') || '';
-      var blockName = feature.getProperty('blockName') || '';
+      var rawLayerName = feature.getProperty('layer') || '';
+      var rawBlockName = feature.getProperty('blockName') || '';
+      var rawBx = feature.getProperty('blockInsertX');
+      var rawBy = feature.getProperty('blockInsertY');
+      var resolved = resolveParentBlockInfo(gKey, rawLayerName, rawBlockName, rawBx, rawBy);
+      var layerName = resolved.layer;
+      var blockName = resolved.blockName;
       var name = blockName || layerName || '알 수 없는 시설물';
-      var bx = feature.getProperty('blockInsertX');
-      var by = feature.getProperty('blockInsertY');
-      
-      // 동일한 블록 삽입 좌표(blockInsertXY)가 정확히 일치하는 경우에만 중복으로 처리
-      // (이름이 같거나 거리가 비슷한 것은 별개 객체이므로 중복 처리하지 않음)
-      var already = list.some(function (x) {
-        if (bx != null && by != null && x.bx != null && x.by != null) {
-          return Math.abs(x.bx - bx) < 0.001 && Math.abs(x.by - by) < 0.001;
+      var closestCoord = coords[0] || latLng;
+
+      // 객체 그룹(groupKey) 기준 최단 거리 및 최근접 스냅 지점으로 정확히 중복 통합
+      if (gKey) {
+        var prevItem = byGroupMap[gKey];
+        if (!prevItem) {
+          var newItem = {
+            name: name,
+            layer: layerName,
+            blockName: blockName,
+            rawLayer: rawLayerName,
+            rawBlockName: rawBlockName,
+            groupKey: gKey,
+            distance: dist,
+            feature: feature,
+            coord: closestCoord,
+            bx: resolved.bx,
+            by: resolved.by
+          };
+          byGroupMap[gKey] = newItem;
+          list.push(newItem);
+        } else if (dist < prevItem.distance) {
+          prevItem.distance = dist;
+          prevItem.coord = closestCoord;
+          prevItem.feature = feature;
+          if (!prevItem.rawLayer && rawLayerName) prevItem.rawLayer = rawLayerName;
+          if (!prevItem.rawBlockName && rawBlockName) prevItem.rawBlockName = rawBlockName;
         }
-        return false;
-      });
-      
-      if (!already) {
+      } else {
         list.push({
           name: name,
           layer: layerName,
           blockName: blockName,
+          rawLayer: rawLayerName,
+          rawBlockName: rawBlockName,
+          groupKey: null,
           distance: dist,
           feature: feature,
-          coord: coords[0] || latLng, 
-          bx: bx != null ? parseFloat(bx) : null,
-          by: by != null ? parseFloat(by) : null
+          coord: closestCoord,
+          bx: resolved.bx,
+          by: resolved.by
         });
       }
     }
@@ -9039,7 +9202,7 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
   generalPhotoDiv.style.textAlign = 'center';
   generalPhotoDiv.innerHTML = '📷 일반사진 촬영';
   generalPhotoDiv.addEventListener('click', function () {
-    openFacilitySelectModal(dxfCoords, latLng);
+    openFacilitySelectModal(dxfCoords, latLng, null);
   });
   btnRow.appendChild(generalPhotoDiv);
 
@@ -9078,16 +9241,97 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
     sectionTitle.style.fontWeight = 'bold';
     sectionTitle.style.color = '#555';
     sectionTitle.style.marginBottom = '8px';
-    sectionTitle.textContent = '🔍 감지된 시설물 목록 (사진 또는 글자만 등록 선택)';
+    sectionTitle.textContent = '🔍 감지된 도면 객체 목록 (거리순 · 빨간색: 엑셀 미등록)';
     content.appendChild(sectionTitle);
 
     list.forEach(function (item) {
-      var matchedFacilities = getMatchingFacilities(item.name, item.layer);
-      if (matchedFacilities.length === 0) {
-        matchedFacilities = [item.name];
-      }
+      var matchedFacilities = getMatchingFacilitiesForItem(item);
 
-      matchedFacilities.forEach(function (facType) {
+      if (matchedFacilities.length > 0) {
+        // 1) 엑셀에 등록된 레이어/시설물: 기존 카드 디자인 그대로 표시
+        matchedFacilities.forEach(function (facType) {
+          var card = document.createElement('div');
+          card.className = 'facility-list-item';
+          card.style.display = 'flex';
+          card.style.flexDirection = 'column';
+          card.style.gap = '8px';
+          card.style.padding = '10px 12px';
+          card.style.marginBottom = '8px';
+          card.style.background = '#f9f9fb';
+          card.style.border = '1px solid #e5e5ea';
+          card.style.borderRadius = '8px';
+
+          var infoDiv = document.createElement('div');
+          infoDiv.style.display = 'flex';
+          infoDiv.style.justifyContent = 'space-between';
+          infoDiv.style.alignItems = 'center';
+
+          var nameSpan = document.createElement('span');
+          nameSpan.style.fontWeight = 'bold';
+          nameSpan.style.fontSize = '14px';
+          nameSpan.style.color = '#1c1c1e';
+          nameSpan.textContent = facType;
+
+          var subSpan = document.createElement('span');
+          subSpan.style.fontSize = '11px';
+          subSpan.style.color = '#8e8e93';
+          subSpan.textContent = (item.layer || item.rawLayer || '') + ' (' + item.distance.toFixed(1) + 'm)';
+
+          infoDiv.appendChild(nameSpan);
+          infoDiv.appendChild(subSpan);
+          card.appendChild(infoDiv);
+
+          // 액션 버튼 영역 (📷 사진촬영 vs 📝 글자만)
+          var actRow = document.createElement('div');
+          actRow.style.display = 'flex';
+          actRow.style.gap = '8px';
+
+          var photoBtn = document.createElement('button');
+          photoBtn.type = 'button';
+          photoBtn.className = 'btn';
+          photoBtn.style.flex = '1';
+          photoBtn.style.padding = '8px 4px';
+          photoBtn.style.fontSize = '12px';
+          photoBtn.style.fontWeight = 'bold';
+          photoBtn.style.background = '#007AFF';
+          photoBtn.style.color = '#fff';
+          photoBtn.style.border = 'none';
+          photoBtn.style.borderRadius = '6px';
+          photoBtn.style.cursor = 'pointer';
+          photoBtn.innerHTML = '📷 사진촬영';
+          photoBtn.onclick = function (e) {
+            e.stopPropagation();
+            var customItem = Object.assign({}, item, { type: facType, name: facType });
+            triggerStreetlightCamera(customItem, dxfCoords, latLng);
+          };
+
+          var textBtn = document.createElement('button');
+          textBtn.type = 'button';
+          textBtn.className = 'btn';
+          textBtn.style.flex = '1';
+          textBtn.style.padding = '8px 4px';
+          textBtn.style.fontSize = '12px';
+          textBtn.style.fontWeight = 'bold';
+          textBtn.style.background = '#5856D6';
+          textBtn.style.color = '#fff';
+          textBtn.style.border = 'none';
+          textBtn.style.borderRadius = '6px';
+          textBtn.style.cursor = 'pointer';
+          textBtn.innerHTML = '📝 글자만';
+          textBtn.onclick = function (e) {
+            e.stopPropagation();
+            var customItem = Object.assign({}, item, { type: facType, name: facType });
+            triggerStreetlightTextOnly(customItem, dxfCoords, latLng);
+          };
+
+          actRow.appendChild(photoBtn);
+          actRow.appendChild(textBtn);
+          card.appendChild(actRow);
+
+          content.appendChild(card);
+        });
+      } else {
+        // 2) [V04 방안 2] 엑셀에 없는 도면 레이어/블록 객체: 빨간색으로 표시 + [📷 일반사진] / [📋 시설물 선택]
         var card = document.createElement('div');
         card.className = 'facility-list-item';
         card.style.display = 'flex';
@@ -9095,79 +9339,92 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
         card.style.gap = '8px';
         card.style.padding = '10px 12px';
         card.style.marginBottom = '8px';
-        card.style.background = '#f9f9fb';
-        card.style.border = '1px solid #e5e5ea';
+        card.style.background = '#fff5f5';
+        card.style.border = '1px solid #fca5a5';
         card.style.borderRadius = '8px';
 
         var infoDiv = document.createElement('div');
         infoDiv.style.display = 'flex';
         infoDiv.style.justifyContent = 'space-between';
         infoDiv.style.alignItems = 'center';
+        infoDiv.style.gap = '8px';
+
+        var dispLayer = item.layer || item.rawLayer || '';
+        var dispBlock = item.blockName || '';
+        if (dispBlock && (dispBlock.charAt(0) === '*' || /^A\$C/i.test(dispBlock))) {
+          dispBlock = '';
+        }
+        var isBlockObj = (item.bx != null && item.by != null) || (item.groupKey && item.groupKey.indexOf('insert_') === 0);
+        var mainRedLabel = (dispLayer && dispLayer !== '0')
+          ? dispLayer
+          : (dispBlock || dispLayer || '미등록 레이어');
+        var subRedLabel = isBlockObj
+          ? ((dispBlock && dispBlock !== mainRedLabel ? '블록: ' + dispBlock + ' ' : '블록 ') + '(' + item.distance.toFixed(1) + 'm)')
+          : ('폴리선/도형 (' + item.distance.toFixed(1) + 'm)');
 
         var nameSpan = document.createElement('span');
         nameSpan.style.fontWeight = 'bold';
         nameSpan.style.fontSize = '14px';
-        nameSpan.style.color = '#1c1c1e';
-        nameSpan.textContent = facType;
+        nameSpan.style.color = '#dc2626';
+        nameSpan.style.wordBreak = 'break-all';
+        nameSpan.textContent = mainRedLabel;
 
         var subSpan = document.createElement('span');
         subSpan.style.fontSize = '11px';
-        subSpan.style.color = '#8e8e93';
-        subSpan.textContent = item.layer + ' (' + item.distance.toFixed(1) + 'm)';
+        subSpan.style.color = '#b91c1c';
+        subSpan.style.whiteSpace = 'nowrap';
+        subSpan.textContent = subRedLabel;
 
         infoDiv.appendChild(nameSpan);
         infoDiv.appendChild(subSpan);
         card.appendChild(infoDiv);
 
-        // 액션 버튼 영역 (📷 사진촬영 vs 📝 글자만)
         var actRow = document.createElement('div');
         actRow.style.display = 'flex';
         actRow.style.gap = '8px';
 
-        var photoBtn = document.createElement('button');
-        photoBtn.type = 'button';
-        photoBtn.className = 'btn';
-        photoBtn.style.flex = '1';
-        photoBtn.style.padding = '8px 4px';
-        photoBtn.style.fontSize = '12px';
-        photoBtn.style.fontWeight = 'bold';
-        photoBtn.style.background = '#007AFF';
-        photoBtn.style.color = '#fff';
-        photoBtn.style.border = 'none';
-        photoBtn.style.borderRadius = '6px';
-        photoBtn.style.cursor = 'pointer';
-        photoBtn.innerHTML = '📷 사진촬영';
-        photoBtn.onclick = function (e) {
+        var genPhotoBtn = document.createElement('button');
+        genPhotoBtn.type = 'button';
+        genPhotoBtn.className = 'btn';
+        genPhotoBtn.style.flex = '1';
+        genPhotoBtn.style.padding = '8px 4px';
+        genPhotoBtn.style.fontSize = '12px';
+        genPhotoBtn.style.fontWeight = 'bold';
+        genPhotoBtn.style.background = '#0284c7';
+        genPhotoBtn.style.color = '#fff';
+        genPhotoBtn.style.border = 'none';
+        genPhotoBtn.style.borderRadius = '6px';
+        genPhotoBtn.style.cursor = 'pointer';
+        genPhotoBtn.innerHTML = '📷 일반사진';
+        genPhotoBtn.onclick = function (e) {
           e.stopPropagation();
-          var customItem = Object.assign({}, item, { type: facType, name: facType });
-          triggerStreetlightCamera(customItem, dxfCoords, latLng);
+          triggerObjectGeneralPhotoCamera(item, dxfCoords, latLng);
         };
 
-        var textBtn = document.createElement('button');
-        textBtn.type = 'button';
-        textBtn.className = 'btn';
-        textBtn.style.flex = '1';
-        textBtn.style.padding = '8px 4px';
-        textBtn.style.fontSize = '12px';
-        textBtn.style.fontWeight = 'bold';
-        textBtn.style.background = '#5856D6';
-        textBtn.style.color = '#fff';
-        textBtn.style.border = 'none';
-        textBtn.style.borderRadius = '6px';
-        textBtn.style.cursor = 'pointer';
-        textBtn.innerHTML = '📝 글자만';
-        textBtn.onclick = function (e) {
+        var facSelectBtn = document.createElement('button');
+        facSelectBtn.type = 'button';
+        facSelectBtn.className = 'btn';
+        facSelectBtn.style.flex = '1';
+        facSelectBtn.style.padding = '8px 4px';
+        facSelectBtn.style.fontSize = '12px';
+        facSelectBtn.style.fontWeight = 'bold';
+        facSelectBtn.style.background = '#5856D6';
+        facSelectBtn.style.color = '#fff';
+        facSelectBtn.style.border = 'none';
+        facSelectBtn.style.borderRadius = '6px';
+        facSelectBtn.style.cursor = 'pointer';
+        facSelectBtn.innerHTML = '📋 시설물 선택';
+        facSelectBtn.onclick = function (e) {
           e.stopPropagation();
-          var customItem = Object.assign({}, item, { type: facType, name: facType });
-          triggerStreetlightTextOnly(customItem, dxfCoords, latLng);
+          openFacilitySelectModal(dxfCoords, latLng, item);
         };
 
-        actRow.appendChild(photoBtn);
-        actRow.appendChild(textBtn);
+        actRow.appendChild(genPhotoBtn);
+        actRow.appendChild(facSelectBtn);
         card.appendChild(actRow);
 
         content.appendChild(card);
-      });
+      }
     });
   } else {
     var emptyDiv = document.createElement('div');
@@ -9249,8 +9506,32 @@ function triggerStreetlightTextOnly(item, dxfCoords, latLng) {
   showStreetlightInputForm(null, item, dxfCoords, latLng);
 }
 
-// 미감지 시설물 선택 및 일반사진 연동 팝업 (방안 1)
-function openFacilitySelectModal(dxfCoords, latLng) {
+// [V04 방안 2] 엑셀 미등록(빨간색) 도면 객체에서 [📷 일반사진] 버튼 클릭 시 해당 객체에 스냅하여 즉시 카메라 실행
+function triggerObjectGeneralPhotoCamera(item, dxfCoords, latLng) {
+  var sheet = getEl('bottom-sheet-flow');
+  if (sheet) sheet.classList.remove('active');
+
+  if (!requireStorageReadySync()) {
+    return;
+  }
+
+  var snapped = resolveSnappedDxfTarget(item, dxfCoords);
+  pendingAddPosition = {
+    x: snapped.x,
+    y: snapped.y,
+    targetGroupKey: snapped.targetGroupKey
+  };
+  pendingStreetlightItem = null;
+  pendingStreetlightDxfCoords = null;
+  pendingStreetlightLatLng = null;
+  pendingFacilityType = null;
+  isAddingSubPhoto = false;
+
+  triggerCameraCapture();
+}
+
+// 미감지 시설물 선택 및 일반사진 연동 팝업 (sourceItem 전달 시 해당 도면 객체로 자동 스냅 및 회색 연동)
+function openFacilitySelectModal(dxfCoords, latLng, sourceItem) {
   hideStreetlightBottomSheet();
 
   var modal = document.getElementById('facility-select-modal');
@@ -9261,6 +9542,24 @@ function openFacilitySelectModal(dxfCoords, latLng) {
   var btnGen = document.getElementById('btn-proceed-general-photo');
 
   if (!modal || !selectEl) return;
+
+  var infoBox = modal.querySelector('.info-box');
+  if (infoBox) {
+    infoBox.innerHTML = '';
+    if (sourceItem) {
+      var targetLabel = (sourceItem.layer && sourceItem.layer !== '0')
+        ? sourceItem.layer
+        : (sourceItem.blockName || sourceItem.layer || '선택 객체');
+      var strongEl = document.createElement('strong');
+      strongEl.style.color = '#dc2626';
+      strongEl.textContent = '🎯 대상 객체: [' + targetLabel + ']';
+      infoBox.appendChild(strongEl);
+      infoBox.appendChild(document.createElement('br'));
+      infoBox.appendChild(document.createTextNode('촬영 또는 제원 등록을 완료하면 위 도면 객체 위치에 마커가 생성되고 회색으로 변경됩니다.'));
+    } else {
+      infoBox.textContent = '도면에 감지 레이어가 없는 시설물은 아래에서 직접 선택하여 조사창으로 진행할 수 있습니다.';
+    }
+  }
 
   // 전체 시설물 목록 가나다순 채우기
   selectEl.innerHTML = '<option value="">선택 안 함 (기본 일반사진)</option>';
@@ -9300,18 +9599,26 @@ function openFacilitySelectModal(dxfCoords, latLng) {
 
   closeBtn.onclick = closeModal;
 
+  function buildTargetSurveyItem(sel) {
+    return {
+      name: sel,
+      layer: cfg[sel].layer || (sel + '_T'),
+      type: sel,
+      distance: sourceItem ? sourceItem.distance : 0,
+      coord: (sourceItem && sourceItem.coord) ? sourceItem.coord : latLng,
+      feature: sourceItem ? sourceItem.feature : null,
+      bx: sourceItem ? sourceItem.bx : null,
+      by: sourceItem ? sourceItem.by : null,
+      groupKey: sourceItem ? sourceItem.groupKey : null
+    };
+  }
+
   // 1) 시설물 사진촬영 조사
   btnCam.onclick = function () {
     var sel = selectEl.value;
     closeModal();
     if (sel && cfg[sel]) {
-      var item = {
-        name: sel,
-        layer: cfg[sel].layer || (sel + '_T'),
-        type: sel,
-        distance: 0,
-        coord: latLng
-      };
+      var item = buildTargetSurveyItem(sel);
       triggerStreetlightCamera(item, dxfCoords, latLng);
     }
   };
@@ -9321,13 +9628,7 @@ function openFacilitySelectModal(dxfCoords, latLng) {
     var sel = selectEl.value;
     closeModal();
     if (sel && cfg[sel]) {
-      var item = {
-        name: sel,
-        layer: cfg[sel].layer || (sel + '_T'),
-        type: sel,
-        distance: 0,
-        coord: latLng
-      };
+      var item = buildTargetSurveyItem(sel);
       triggerStreetlightTextOnly(item, dxfCoords, latLng);
     }
   };
@@ -9335,7 +9636,16 @@ function openFacilitySelectModal(dxfCoords, latLng) {
   // 3) 기본 일반사진 촬영
   btnGen.onclick = function () {
     closeModal();
-    pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y };
+    if (sourceItem) {
+      var snapped = resolveSnappedDxfTarget(sourceItem, dxfCoords);
+      pendingAddPosition = {
+        x: snapped.x,
+        y: snapped.y,
+        targetGroupKey: snapped.targetGroupKey
+      };
+    } else {
+      pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y };
+    }
     pendingStreetlightItem = null;
     pendingStreetlightDxfCoords = null;
     pendingStreetlightLatLng = null;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'road-survey-v03-cache-v7';
+const CACHE_NAME = 'road-survey-v04-cache-v8';
 
 // 설치 시 즉시 활성화
 self.addEventListener('install', (event) => {
