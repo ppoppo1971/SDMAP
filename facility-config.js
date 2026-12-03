@@ -2907,6 +2907,30 @@
       }
     ]
   },
+  "통신주": {
+    "title": "통신주",
+    "layer": "통신주_T",
+    "color": 1,
+    "prefix": "통신주",
+    "detectionLayers": [
+      "통신주"
+    ],
+    "isSubAttachable": false,
+    "fields": [
+      {
+        "id": "f_1",
+        "label": "사진",
+        "isSupport": false,
+        "isPhoto": true,
+        "type": "select",
+        "options": [
+          "사진",
+          "입력생략"
+        ],
+        "default": "사진"
+      }
+    ]
+  },
   "게시판": {
     "title": "게시판",
     "layer": "게시판_T",

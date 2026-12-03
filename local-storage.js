@@ -8,6 +8,13 @@
   var PROJECT_STORE = 'projects';
   var PHOTO_STORE = 'photos';
   var dbPromise = null;
+  var _projectTxQueue = Promise.resolve();
+
+  function enqueueProjectTx(fn) {
+    var next = _projectTxQueue.then(fn, fn);
+    _projectTxQueue = next.catch(function () {});
+    return next;
+  }
 
   function openDb() {
     return new Promise(function (resolve, reject) {
@@ -46,48 +53,52 @@
   }
 
   function saveProject(dxfFile, data) {
-    return getDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction(PROJECT_STORE, 'readwrite');
-        var store = tx.objectStore(PROJECT_STORE);
-        var req = store.get(dxfFile);
-        req.onsuccess = function () {
-          var record = req.result || { dxfFile: dxfFile };
-          if (data && data.texts !== undefined) {
-            record.texts = data.texts || [];
-          } else if (!record.texts) {
-            record.texts = [];
-          }
-          if (data && data.manualGrayGroups !== undefined) {
-            record.manualGrayGroups = Array.isArray(data.manualGrayGroups) ? data.manualGrayGroups : [];
-          }
-          if (data && data.manualGrayCategories !== undefined) {
-            record.manualGrayCategories = Array.isArray(data.manualGrayCategories) ? data.manualGrayCategories : [];
-          }
-          record.lastModified = (data && data.lastModified) || new Date().toISOString();
-          store.put(record);
-        };
-        tx.oncomplete = function () { resolve(true); };
-        tx.onerror = function () { reject(tx.error); };
+    return enqueueProjectTx(function () {
+      return getDb().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(PROJECT_STORE, 'readwrite');
+          var store = tx.objectStore(PROJECT_STORE);
+          var req = store.get(dxfFile);
+          req.onsuccess = function () {
+            var record = req.result || { dxfFile: dxfFile };
+            if (data && data.texts !== undefined) {
+              record.texts = data.texts || [];
+            } else if (!record.texts) {
+              record.texts = [];
+            }
+            if (data && data.manualGrayGroups !== undefined) {
+              record.manualGrayGroups = Array.isArray(data.manualGrayGroups) ? data.manualGrayGroups : [];
+            }
+            if (data && data.manualGrayCategories !== undefined) {
+              record.manualGrayCategories = Array.isArray(data.manualGrayCategories) ? data.manualGrayCategories : [];
+            }
+            record.lastModified = (data && data.lastModified) || new Date().toISOString();
+            store.put(record);
+          };
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { reject(tx.error); };
+        });
       });
     });
   }
 
   function saveDxfCache(dxfFile, dxfData, dxfImageRefs) {
-    return getDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction(PROJECT_STORE, 'readwrite');
-        var store = tx.objectStore(PROJECT_STORE);
-        var req = store.get(dxfFile);
-        req.onsuccess = function () {
-          var record = req.result || { dxfFile: dxfFile, texts: [] };
-          record.dxfData = dxfData;
-          record.dxfImageRefs = dxfImageRefs;
-          record.lastModified = new Date().toISOString();
-          store.put(record);
-        };
-        tx.oncomplete = function () { resolve(true); };
-        tx.onerror = function () { reject(tx.error); };
+    return enqueueProjectTx(function () {
+      return getDb().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(PROJECT_STORE, 'readwrite');
+          var store = tx.objectStore(PROJECT_STORE);
+          var req = store.get(dxfFile);
+          req.onsuccess = function () {
+            var record = req.result || { dxfFile: dxfFile, texts: [] };
+            record.dxfData = dxfData;
+            record.dxfImageRefs = dxfImageRefs;
+            record.lastModified = new Date().toISOString();
+            store.put(record);
+          };
+          tx.oncomplete = function () { resolve(true); };
+          tx.onerror = function () { reject(tx.error); };
+        });
       });
     });
   }
@@ -158,6 +169,7 @@
           blob: recordBlob,
           createdAt: photo.createdAt || (existingRecord ? existingRecord.createdAt : new Date().toISOString()),
           updatedAt: new Date().toISOString(),
+          photoNumber: (photo.photoNumber !== undefined && photo.photoNumber !== null && String(photo.photoNumber).trim() !== '') ? String(photo.photoNumber).trim() : (existingRecord && existingRecord.photoNumber ? existingRecord.photoNumber : ''),
           numTextId: photo.numTextId || null,
           specTextId: photo.specTextId || null,
           specTextIds: photo.specTextIds || null,

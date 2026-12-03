@@ -1213,9 +1213,9 @@
   </div>
 
   <script src="config.js"></script>
-  <script src="facility-config.js?v=6.0"></script>
+  <script src="facility-config.js?v=7.0"></script>
   <script src="libs/jszip.min.js"></script>
-  <script src="facility-spec-engine.js?v=2.0"></script>
+  <script src="facility-spec-engine.js?v=3.0"></script>
   <!-- 모바일/터치 조사항목 엑셀(.xlsx) 즉시 로더 (0.1초 인메모리 파서 & localStorage 영구 유지) -->
   <script>
     (function () {
@@ -1224,7 +1224,24 @@
       var STORAGE_KEY_CONFIG = 'dmap:customFacilityConfig';
       var STORAGE_KEY_NAME = 'dmap:customFacilityExcelName';
 
+      // [V05] 기본 설정(facility-config.js) 원본 보관 → 예전 엑셀 설정의 빈칸을 채우는 데 사용
+      var BUILTIN_FACILITY_CONFIG = {};
+      try {
+        if (window.FACILITY_CONFIG) {
+          Object.keys(window.FACILITY_CONFIG).forEach(function (k) { BUILTIN_FACILITY_CONFIG[k] = window.FACILITY_CONFIG[k]; });
+        }
+      } catch (e) { }
+      window.BUILTIN_FACILITY_CONFIG = BUILTIN_FACILITY_CONFIG;
+
+      function sanitizeConfig(cfg) {
+        if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.sanitizeCustomConfig === 'function') {
+          return window.FacilitySpecEngine.sanitizeCustomConfig(cfg, BUILTIN_FACILITY_CONFIG);
+        }
+        return cfg;
+      }
+
       function applyFacilityConfigObject(newCfg) {
+        newCfg = sanitizeConfig(newCfg);
         if (!newCfg || typeof newCfg !== 'object') return 0;
         var keys = Object.keys(newCfg);
         if (keys.length === 0) return 0;
@@ -1306,14 +1323,14 @@
   </script>
   <!-- 좌표계 변환: 로컬 내장 proj4.js (산간·오프라인 100% 작동 보장) -->
   <script src="libs/proj4.js"></script>
-  <script src="local-storage.js?v=4.3"></script>
+  <script src="local-storage.js?v=4.4"></script>
   <script src="local-fs.js?v=5.5"></script>
   <!-- DXF 파서: 로컬 libs (오프라인용) -->
   <script src="libs/dxf-parser.min.js"></script>
   <script src="dxf-to-geojson.js?v=2.0"></script>
   <!-- 사진 마커 클러스터링 (로컬 오프라인 즉시 로드) -->
   <script src="libs/markerclusterer.min.js"></script>
-  <script src="app.js?v=8.0"></script>
+  <script src="app.js?v=9.2"></script>
   <script>
     (function() {
       var key = window.DMAP_CONFIG && window.DMAP_CONFIG.GMAPS_API_KEY;

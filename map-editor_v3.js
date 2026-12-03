@@ -28,6 +28,10 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     var savedCustomCfg = localStorage.getItem('dmap:customFacilityConfig');
     if (savedCustomCfg) {
       var parsedCustom = JSON.parse(savedCustomCfg);
+      // [V05] 예전 엑셀 설정의 빠진 시설물·부시설물 표시를 기본 설정으로 보완
+      if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.sanitizeCustomConfig === 'function') {
+        parsedCustom = window.FacilitySpecEngine.sanitizeCustomConfig(parsedCustom, window.FACILITY_CONFIG || {});
+      }
       if (parsedCustom && typeof parsedCustom === 'object' && Object.keys(parsedCustom).length > 0) {
         FACILITY_CONFIG = parsedCustom;
         window.FACILITY_CONFIG = parsedCustom;
@@ -3292,6 +3296,15 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
 
     var cardsContainer = document.getElementById('attribute-cards-container');
     cardsContainer.innerHTML = '';
+    // [V05] 전력주·통신주 사진: 모든 카드가 부시설물(+)이며 첫 번째 부시설물에 /사진
+    var isPoleBasePhoto = !!(window.FacilitySpecEngine && window.FacilitySpecEngine.isPoleType && window.FacilitySpecEngine.isPoleType(p.facilityType));
+    if (isPoleBasePhoto) {
+      cardsContainer.setAttribute('data-pole-base', 'true');
+      cardsContainer.setAttribute('data-has-photo', (p.isTextOnly === true && !p.fileName) ? 'false' : 'true');
+    } else {
+      cardsContainer.removeAttribute('data-pole-base');
+      cardsContainer.removeAttribute('data-has-photo');
+    }
 
     var textIds = p.specTextIds || [];
     if (textIds.length === 0 && p.specTextId) {
@@ -3313,7 +3326,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     });
 
     if (cardsContainer.children.length === 0) {
-      if (p.facilityType && p.facilityType !== '일반사진') {
+      if (p.facilityType && p.facilityType !== '일반사진' && !isPoleBasePhoto) {
         renderAttributeCard(cardsContainer, p.facilityType, null);
         if (p.additionalTypes && Array.isArray(p.additionalTypes)) {
           p.additionalTypes.forEach(function (subType) {
@@ -3328,7 +3341,7 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
           renderAttributeCard(cardsContainer, autoType, null);
         }
       }
-    } else if (p.facilityType && p.facilityType !== '일반사진' && p.facilityType !== '속성 미입력') {
+    } else if (p.facilityType && p.facilityType !== '일반사진' && p.facilityType !== '속성 미입력' && !isPoleBasePhoto) {
       var hasMainCard = false;
       for (var ci = 0; ci < cardsContainer.children.length; ci++) {
         var cEl = cardsContainer.children[ci];
@@ -3793,8 +3806,9 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     var allCards = parent.querySelectorAll('.attribute-card');
+    var poleBaseMove = parent.getAttribute && parent.getAttribute('data-pole-base') === 'true';
     allCards.forEach(function (c, idx) {
-      if (idx === 0) {
+      if (idx === 0 && !poleBaseMove) {
         c.removeAttribute('data-is-sub');
       } else {
         c.setAttribute('data-is-sub', 'true');
@@ -3828,7 +3842,8 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     }
 
     // 부속시설물 판별 (파라미터 전달 또는 컨테이너 내에 이미 카드가 1개 이상 존재할 경우)
-    var isSub = isSubParam === true || (container.children && container.children.length > 0);
+    var isSub = isSubParam === true || (container.children && container.children.length > 0) ||
+      (container.getAttribute && container.getAttribute('data-pole-base') === 'true');
     if (isSub) {
       card.setAttribute('data-is-sub', 'true');
     }
@@ -4032,8 +4047,9 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
         cardContainer.removeChild(card);
         // 남은 카드들의 주시설물/부속시설물 속성 및 뱃지 재동기화
         var remainingCards = cardContainer.querySelectorAll('.attribute-card');
+        var poleBaseDel = cardContainer.getAttribute && cardContainer.getAttribute('data-pole-base') === 'true';
         remainingCards.forEach(function (c, idx) {
-          if (idx === 0) {
+          if (idx === 0 && !poleBaseDel) {
             c.removeAttribute('data-is-sub');
           } else {
             c.setAttribute('data-is-sub', 'true');
@@ -4084,10 +4100,20 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       }
     }
 
+    // [V05] 전력주·통신주에 붙는 첫 번째 부시설물에만 '/사진' 한 번 추가
+    var photoSuffix = false;
+    var poleParent = card.parentNode;
+    if (isSub && poleParent && poleParent.getAttribute && poleParent.getAttribute('data-pole-base') === 'true' &&
+        poleParent.getAttribute('data-has-photo') !== 'false') {
+      var firstCard = poleParent.querySelector('.attribute-card');
+      photoSuffix = (firstCard === card);
+    }
+
     if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.serialize === 'function') {
       return window.FacilitySpecEngine.serialize(type, values, {
         config: config || FACILITY_CONFIG[type],
         isSub: isSub,
+        photoSuffix: photoSuffix,
         configMap: FACILITY_CONFIG
       });
     }
@@ -4275,6 +4301,8 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
       return window.FacilitySpecEngine.serialize(facName, valMap, {
         config: cfg,
         isSub: !!row.isSub,
+        // [V05] 전력주·통신주 부착물의 끝 '/사진' 보존
+        photoSuffix: !!row.isSub && /\/\s*사진\s*$/.test(String(row.rawText || '')),
         configMap: FACILITY_CONFIG
       });
     }
@@ -4508,7 +4536,17 @@ console.log("NDMAP MAP-EDITOR V3 LOADED - SMART PIVOT SPEC SYNC");
     rebuildFastIndexes();
 
     if (newTextIds.length > 0) {
-      p.facilityType = cards[0].getAttribute('data-facility-type');
+      var keepPoleBase = !!(window.FacilitySpecEngine && window.FacilitySpecEngine.isPoleType && window.FacilitySpecEngine.isPoleType(p.facilityType));
+      if (keepPoleBase) {
+        // [V05] 전력주·통신주는 기본 시설물로 유지하고 모든 카드를 부시설물로 기록
+        addTypes = [];
+        cards.forEach(function (c) {
+          var ct = c.getAttribute('data-facility-type');
+          if (FACILITY_CONFIG[ct]) addTypes.push(ct);
+        });
+      } else {
+        p.facilityType = cards[0].getAttribute('data-facility-type');
+      }
       p.specTextId = newTextIds[0];
       p.specTextIds = newTextIds;
       p.additionalTypes = addTypes;

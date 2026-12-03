@@ -221,8 +221,16 @@
       tokens.push(prefixWord);
     }
 
+    // [V05] 전력주·통신주에 붙는 첫 번째 부시설물: 끝에 '/사진'을 한 번 붙임
+    var appendPhotoSuffix = function (str) {
+      if (!opts.photoSuffix) return str;
+      var parts = str.split('/');
+      if (parts[parts.length - 1] === '사진') return str;
+      return str + '/사진';
+    };
+
     if (!config.fields || config.fields.length === 0) {
-      return tokens.join('/');
+      return appendPhotoSuffix(tokens.join('/'));
     }
 
     for (var i = 0; i < config.fields.length; i++) {
@@ -245,7 +253,50 @@
       }
     }
 
-    return tokens.join('/');
+    return appendPhotoSuffix(tokens.join('/'));
+  }
+
+  // [V05] 캠드에 본체 문자열을 전개하지 않는 기둥(부시설물만 전개)
+  var POLE_TYPES = { '전력주': true, '통신주': true };
+  function isPoleType(fType) {
+    return !!POLE_TYPES[String(fType || '').trim()];
+  }
+
+  /**
+   * [V05] 예전 버전에서 저장된 엑셀 설정(localStorage)을 검사하여
+   * 빠진 시설물·깨진 항목·부시설물 표시(isSubAttachable) 누락을 기본 설정으로 보완
+   */
+  function sanitizeCustomConfig(custom, builtin) {
+    builtin = builtin || {};
+    if (!custom || typeof custom !== 'object') return null;
+    var keys = Object.keys(custom);
+    if (keys.length === 0) return null;
+
+    var result = {};
+    var customHasSub = keys.some(function (k) { return custom[k] && custom[k].isSubAttachable === true; });
+
+    keys.forEach(function (k) {
+      var c = custom[k];
+      var b = builtin[k];
+      var validFields = c && typeof c === 'object' && Array.isArray(c.fields) &&
+        c.fields.every(function (f) { return f && typeof f === 'object' && f.id && f.label !== undefined; });
+      if (!validFields) {
+        if (b) result[k] = b;
+        return;
+      }
+      var copy = {};
+      for (var p in c) { if (Object.prototype.hasOwnProperty.call(c, p)) copy[p] = c[p]; }
+      if (!copy.title) copy.title = k;
+      // 예전 파서는 엑셀 테마 파란색을 못 읽어 모두 false → 기본 설정의 부시설물 여부 사용
+      if (!customHasSub && b) copy.isSubAttachable = !!b.isSubAttachable;
+      result[k] = copy;
+    });
+
+    // 엑셀에 없는 필수 시설물(예: 통신주)은 기본 설정에서 보충
+    Object.keys(builtin).forEach(function (k) {
+      if (!result[k] && (isPoleType(k) || !customHasSub)) result[k] = builtin[k];
+    });
+    return result;
   }
 
   /**
@@ -436,6 +487,12 @@
     if (!config) return null;
 
     var tokens = hasPrefixToken ? rawParts.slice(1) : rawParts.slice(0);
+    // [V05] 부시설물 끝의 '/사진'(전력주·통신주 부착물)은 제원 값이 아니므로 분리
+    var photoSuffix = false;
+    if (isSub && tokens.length > 0 && String(tokens[tokens.length - 1]).trim() === '사진') {
+      tokens = tokens.slice(0, -1);
+      photoSuffix = true;
+    }
     var values = {};
     if (Array.isArray(config.fields)) {
       config.fields.forEach(function (f) { values[f.id] = ''; });
@@ -443,7 +500,7 @@
 
     var activeFields = getActiveFields(config, isSub);
     if (activeFields.length === 0 || tokens.length === 0) {
-      return { facilityType: fType, values: normalizeValues(fType, values, cfgMap), isSub: isSub };
+      return { facilityType: fType, values: normalizeValues(fType, values, cfgMap), isSub: isSub, photoSuffix: photoSuffix };
     }
 
     // 1) '*높이' 등 곱하기 결합 필드가 있으면 토큰의 '가로*세로'를 분리 전개
@@ -529,7 +586,8 @@
     return {
       facilityType: fType,
       values: normalizeValues(fType, values, cfgMap),
-      isSub: isSub
+      isSub: isSub,
+      photoSuffix: photoSuffix
     };
   }
 
@@ -831,7 +889,9 @@
     resolveFacilityType: resolveFacilityType,
     deserialize: deserialize,
     toOrderedFieldCells: toOrderedFieldCells,
-    parseExcelBufferToConfig: parseExcelBufferToConfig
+    parseExcelBufferToConfig: parseExcelBufferToConfig,
+    isPoleType: isPoleType,
+    sanitizeCustomConfig: sanitizeCustomConfig
   };
 
 })(typeof window !== 'undefined' ? window : this);
