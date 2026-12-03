@@ -256,47 +256,57 @@
     return appendPhotoSuffix(tokens.join('/'));
   }
 
-  // [V05] 캠드에 본체 문자열을 전개하지 않는 기둥(부시설물만 전개)
+  // [V05] 캐드에 본체 문자열을 전개하지 않는 기둥(부시설물만 전개)
   var POLE_TYPES = { '전력주': true, '통신주': true };
+  var POLE_LAYER_ALIASES = {
+    '전력주': ['전력주', '한전주', '전주', '배전주'],
+    '통신주': ['통신주', '통신전주', '체신주']
+  };
   function isPoleType(fType) {
     return !!POLE_TYPES[String(fType || '').trim()];
   }
+  function matchPoleLayer(name, layer) {
+    var l = String(layer || '').trim();
+    var cleanL = l.replace(/_T$/i, '').trim().toLowerCase();
+    var rawL = l.toLowerCase();
+    var n = String(name || '').trim().toLowerCase();
+    var poleKeys = ['전력주', '통신주'];
+    for (var i = 0; i < poleKeys.length; i++) {
+      var pKey = poleKeys[i];
+      var aliases = POLE_LAYER_ALIASES[pKey];
+      for (var j = 0; j < aliases.length; j++) {
+        var al = aliases[j].toLowerCase();
+        if ((cleanL && cleanL === al) || (rawL && rawL === al) || (n && n === al)) {
+          return pKey;
+        }
+      }
+    }
+    return null;
+  }
 
   /**
-   * [V05] 예전 버전에서 저장된 엑셀 설정(localStorage)을 검사하여
-   * 빠진 시설물·깨진 항목·부시설물 표시(isSubAttachable) 누락을 기본 설정으로 보완
+   * [V05] 사용자가 불러온 엑셀 설정만 정직하게 검증·정리 (기본 템플릿 병합·강제 주입 없음)
    */
-  function sanitizeCustomConfig(custom, builtin) {
-    builtin = builtin || {};
+  function sanitizeCustomConfig(custom) {
     if (!custom || typeof custom !== 'object') return null;
     var keys = Object.keys(custom);
     if (keys.length === 0) return null;
 
     var result = {};
-    var customHasSub = keys.some(function (k) { return custom[k] && custom[k].isSubAttachable === true; });
-
     keys.forEach(function (k) {
       var c = custom[k];
-      var b = builtin[k];
       var validFields = c && typeof c === 'object' && Array.isArray(c.fields) &&
         c.fields.every(function (f) { return f && typeof f === 'object' && f.id && f.label !== undefined; });
       if (!validFields) {
-        if (b) result[k] = b;
         return;
       }
       var copy = {};
       for (var p in c) { if (Object.prototype.hasOwnProperty.call(c, p)) copy[p] = c[p]; }
       if (!copy.title) copy.title = k;
-      // 예전 파서는 엑셀 테마 파란색을 못 읽어 모두 false → 기본 설정의 부시설물 여부 사용
-      if (!customHasSub && b) copy.isSubAttachable = !!b.isSubAttachable;
       result[k] = copy;
     });
 
-    // 엑셀에 없는 필수 시설물(예: 통신주)은 기본 설정에서 보충
-    Object.keys(builtin).forEach(function (k) {
-      if (!result[k] && (isPoleType(k) || !customHasSub)) result[k] = builtin[k];
-    });
-    return result;
+    return Object.keys(result).length > 0 ? result : null;
   }
 
   /**
@@ -891,6 +901,7 @@
     toOrderedFieldCells: toOrderedFieldCells,
     parseExcelBufferToConfig: parseExcelBufferToConfig,
     isPoleType: isPoleType,
+    matchPoleLayer: matchPoleLayer,
     sanitizeCustomConfig: sanitizeCustomConfig
   };
 

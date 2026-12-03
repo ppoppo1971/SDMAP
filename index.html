@@ -1224,7 +1224,7 @@
       var STORAGE_KEY_CONFIG = 'dmap:customFacilityConfig';
       var STORAGE_KEY_NAME = 'dmap:customFacilityExcelName';
 
-      // [V05] 기본 설정(facility-config.js) 원본 보관 → 예전 엑셀 설정의 빈칸을 채우는 데 사용
+      // [V05] 기본 설정(facility-config.js) 원본 보관 (참고용, 사용자 엑셀에는 병합하지 않음)
       var BUILTIN_FACILITY_CONFIG = {};
       try {
         if (window.FACILITY_CONFIG) {
@@ -1235,16 +1235,16 @@
 
       function sanitizeConfig(cfg) {
         if (window.FacilitySpecEngine && typeof window.FacilitySpecEngine.sanitizeCustomConfig === 'function') {
-          return window.FacilitySpecEngine.sanitizeCustomConfig(cfg, BUILTIN_FACILITY_CONFIG);
+          return window.FacilitySpecEngine.sanitizeCustomConfig(cfg);
         }
         return cfg;
       }
 
       function applyFacilityConfigObject(newCfg) {
-        newCfg = sanitizeConfig(newCfg);
-        if (!newCfg || typeof newCfg !== 'object') return 0;
-        var keys = Object.keys(newCfg);
-        if (keys.length === 0) return 0;
+        var sanitized = sanitizeConfig(newCfg);
+        if (!sanitized || typeof sanitized !== 'object') return null;
+        var keys = Object.keys(sanitized);
+        if (keys.length === 0) return null;
         if (!window.FACILITY_CONFIG || typeof window.FACILITY_CONFIG !== 'object') {
           window.FACILITY_CONFIG = {};
         }
@@ -1252,9 +1252,9 @@
           delete window.FACILITY_CONFIG[k];
         });
         keys.forEach(function (k) {
-          window.FACILITY_CONFIG[k] = newCfg[k];
+          window.FACILITY_CONFIG[k] = sanitized[k];
         });
-        return keys.length;
+        return sanitized;
       }
 
       // 1. 앱 시작 시 이전에 불러온 엑셀 설정이 있으면 즉시 복원 (app.js 로드 전 적용)
@@ -1262,7 +1262,8 @@
         var savedRaw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY_CONFIG) : null;
         if (savedRaw) {
           var parsedSaved = JSON.parse(savedRaw);
-          var restoredCount = applyFacilityConfigObject(parsedSaved);
+          var restoredCfg = applyFacilityConfigObject(parsedSaved);
+          var restoredCount = restoredCfg ? Object.keys(restoredCfg).length : 0;
           if (restoredCount > 0) {
             console.log('[ExcelConfig] 저장된 사용자 조사항목 엑셀 설정 자동 적용 완료 (' + restoredCount + '종)');
           }
@@ -1271,7 +1272,7 @@
         console.warn('[ExcelConfig] 저장된 엑셀 설정 복원 실패:', err);
       }
 
-      // 2. FacilitySpecEngine 단일 공통 엑셀 파서 재사용 (중복 구형 파서 제거 -> *높이 곱하기 결합 및 엑셀 테마 파란색 100% 일치 보장)
+      // 2. FacilitySpecEngine 단일 공통 엑셀 파서 재사용 (중복 구형 파서 제거 -> *높이 곱하기 결합 등 100% 일치 보장)
       function parseExcelBufferToConfig(arrayBuffer) {
         if (!window.FacilitySpecEngine || typeof window.FacilitySpecEngine.parseExcelBufferToConfig !== 'function') {
           return Promise.reject(new Error('공통 엑셀 스펙 엔진(FacilitySpecEngine)이 로드되지 않았습니다.'));
@@ -1292,19 +1293,28 @@
           var reader = new FileReader();
           reader.onload = function (ev) {
             parseExcelBufferToConfig(ev.target.result).then(function (newCfg) {
-              var count = applyFacilityConfigObject(newCfg);
+              var sanitizedCfg = applyFacilityConfigObject(newCfg);
+              var count = sanitizedCfg ? Object.keys(sanitizedCfg).length : 0;
               if (count === 0) {
                 alert('선택한 엑셀 파일에서 유효한 시설물 조사옵션을 찾지 못했습니다.\n(시트 5행부터 시설물 데이터가 있는지 확인해 주세요)');
                 return;
               }
+              if (typeof window.resetExcelSessionCaches === 'function') {
+                window.resetExcelSessionCaches();
+              }
+              var storageSaved = true;
               try {
-                localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(newCfg));
+                localStorage.setItem(STORAGE_KEY_CONFIG, JSON.stringify(sanitizedCfg));
                 localStorage.setItem(STORAGE_KEY_NAME, file.name);
               } catch (storageErr) {
+                storageSaved = false;
                 console.warn('[ExcelConfig] localStorage 저장 경고:', storageErr);
               }
               var elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
               var msg = '📋 [' + file.name + '] 조사항목 ' + count + '종 적용 완료! (' + elapsedSec + '초)';
+              if (!storageSaved) {
+                msg += '\n⚠️ 브라우저 저장공간 부족으로 이번 세션에만 적용됩니다.';
+              }
               if (typeof window.showToast === 'function') {
                 window.showToast(msg);
               } else {
