@@ -9,11 +9,48 @@
   var PHOTO_STORE = 'photos';
   var dbPromise = null;
   var _projectTxQueue = Promise.resolve();
+  var TX_TIMEOUT_MS = 10000;
 
   function enqueueProjectTx(fn) {
     var next = _projectTxQueue.then(fn, fn);
     _projectTxQueue = next.catch(function () {});
     return next;
+  }
+
+  function bindTxPromise(tx, req, timeoutMs, label, resolveVal) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var ms = timeoutMs || TX_TIMEOUT_MS;
+      var tag = label || 'idb_tx';
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch (e) {}
+        reject(new Error(tag + ' timeout'));
+      }, ms);
+
+      function doneResolve() {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        var val = typeof resolveVal === 'function' ? resolveVal() : (resolveVal !== undefined ? resolveVal : true);
+        resolve(val);
+      }
+
+      function doneReject(err, fallbackMsg) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err || new Error(tag + ' ' + fallbackMsg));
+      }
+
+      tx.oncomplete = doneResolve;
+      tx.onerror = function () { doneReject(tx.error, 'error'); };
+      tx.onabort = function () { doneReject(tx.error, 'aborted'); };
+      if (req) {
+        req.onerror = function () { doneReject(req.error, 'request error'); };
+      }
+    });
   }
 
   function openDb() {
@@ -55,29 +92,27 @@
   function saveProject(dxfFile, data) {
     return enqueueProjectTx(function () {
       return getDb().then(function (db) {
-        return new Promise(function (resolve, reject) {
-          var tx = db.transaction(PROJECT_STORE, 'readwrite');
-          var store = tx.objectStore(PROJECT_STORE);
-          var req = store.get(dxfFile);
-          req.onsuccess = function () {
-            var record = req.result || { dxfFile: dxfFile };
-            if (data && data.texts !== undefined) {
-              record.texts = data.texts || [];
-            } else if (!record.texts) {
-              record.texts = [];
-            }
-            if (data && data.manualGrayGroups !== undefined) {
-              record.manualGrayGroups = Array.isArray(data.manualGrayGroups) ? data.manualGrayGroups : [];
-            }
-            if (data && data.manualGrayCategories !== undefined) {
-              record.manualGrayCategories = Array.isArray(data.manualGrayCategories) ? data.manualGrayCategories : [];
-            }
-            record.lastModified = (data && data.lastModified) || new Date().toISOString();
-            store.put(record);
-          };
-          tx.oncomplete = function () { resolve(true); };
-          tx.onerror = function () { reject(tx.error); };
-        });
+        var tx = db.transaction(PROJECT_STORE, 'readwrite');
+        var store = tx.objectStore(PROJECT_STORE);
+        var req = store.get(dxfFile);
+        var txPromise = bindTxPromise(tx, req, TX_TIMEOUT_MS, 'saveProject', true);
+        req.onsuccess = function () {
+          var record = req.result || { dxfFile: dxfFile };
+          if (data && data.texts !== undefined) {
+            record.texts = data.texts || [];
+          } else if (!record.texts) {
+            record.texts = [];
+          }
+          if (data && data.manualGrayGroups !== undefined) {
+            record.manualGrayGroups = Array.isArray(data.manualGrayGroups) ? data.manualGrayGroups : [];
+          }
+          if (data && data.manualGrayCategories !== undefined) {
+            record.manualGrayCategories = Array.isArray(data.manualGrayCategories) ? data.manualGrayCategories : [];
+          }
+          record.lastModified = (data && data.lastModified) || new Date().toISOString();
+          store.put(record);
+        };
+        return txPromise;
       });
     });
   }
@@ -85,20 +120,18 @@
   function saveDxfCache(dxfFile, dxfData, dxfImageRefs) {
     return enqueueProjectTx(function () {
       return getDb().then(function (db) {
-        return new Promise(function (resolve, reject) {
-          var tx = db.transaction(PROJECT_STORE, 'readwrite');
-          var store = tx.objectStore(PROJECT_STORE);
-          var req = store.get(dxfFile);
-          req.onsuccess = function () {
-            var record = req.result || { dxfFile: dxfFile, texts: [] };
-            record.dxfData = dxfData;
-            record.dxfImageRefs = dxfImageRefs;
-            record.lastModified = new Date().toISOString();
-            store.put(record);
-          };
-          tx.oncomplete = function () { resolve(true); };
-          tx.onerror = function () { reject(tx.error); };
-        });
+        var tx = db.transaction(PROJECT_STORE, 'readwrite');
+        var store = tx.objectStore(PROJECT_STORE);
+        var req = store.get(dxfFile);
+        var txPromise = bindTxPromise(tx, req, TX_TIMEOUT_MS, 'saveDxfCache', true);
+        req.onsuccess = function () {
+          var record = req.result || { dxfFile: dxfFile, texts: [] };
+          record.dxfData = dxfData;
+          record.dxfImageRefs = dxfImageRefs;
+          record.lastModified = new Date().toISOString();
+          store.put(record);
+        };
+        return txPromise;
       });
     });
   }
@@ -181,12 +214,10 @@
           subPhotos: recordSubPhotos || null
         };
 
-        return new Promise(function (resolve, reject) {
-          var tx = db.transaction(PHOTO_STORE, 'readwrite');
-          tx.objectStore(PHOTO_STORE).put(record);
-          tx.oncomplete = function () { resolve(true); };
-          tx.onerror = function () { reject(tx.error); };
-        });
+        var tx = db.transaction(PHOTO_STORE, 'readwrite');
+        var txPromise = bindTxPromise(tx, null, TX_TIMEOUT_MS, 'savePhoto', true);
+        tx.objectStore(PHOTO_STORE).put(record);
+        return txPromise;
       });
     });
   }
@@ -219,24 +250,20 @@
       record.memo = memo || '';
       record.updatedAt = new Date().toISOString();
       return getDb().then(function (db) {
-        return new Promise(function (resolve, reject) {
-          var tx = db.transaction(PHOTO_STORE, 'readwrite');
-          tx.objectStore(PHOTO_STORE).put(record);
-          tx.oncomplete = function () { resolve(true); };
-          tx.onerror = function () { reject(tx.error); };
-        });
+        var tx = db.transaction(PHOTO_STORE, 'readwrite');
+        var txPromise = bindTxPromise(tx, null, TX_TIMEOUT_MS, 'updatePhotoMemo', true);
+        tx.objectStore(PHOTO_STORE).put(record);
+        return txPromise;
       });
     });
   }
 
   function deletePhoto(id) {
     return getDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction(PHOTO_STORE, 'readwrite');
-        tx.objectStore(PHOTO_STORE).delete(String(id));
-        tx.oncomplete = function () { resolve(true); };
-        tx.onerror = function () { reject(tx.error); };
-      });
+      var tx = db.transaction(PHOTO_STORE, 'readwrite');
+      var txPromise = bindTxPromise(tx, null, TX_TIMEOUT_MS, 'deletePhoto', true);
+      tx.objectStore(PHOTO_STORE).delete(String(id));
+      return txPromise;
     });
   }
 
@@ -244,32 +271,30 @@
     return loadPhotos(dxfFile).then(function (photos) {
       if (!photos) photos = [];
       return getDb().then(function (db) {
-        return new Promise(function (resolve, reject) {
-          // 단일 트랜잭션으로 사진 + 프로젝트 데이터를 원자적으로 삭제
-          var tx = db.transaction([PHOTO_STORE, PROJECT_STORE], 'readwrite');
-          var photoStore = tx.objectStore(PHOTO_STORE);
-          var projStore = tx.objectStore(PROJECT_STORE);
+        // 단일 트랜잭션으로 사진 + 프로젝트 데이터를 원자적으로 삭제
+        var tx = db.transaction([PHOTO_STORE, PROJECT_STORE], 'readwrite');
+        var photoStore = tx.objectStore(PHOTO_STORE);
+        var projStore = tx.objectStore(PROJECT_STORE);
 
-          // 사진 일괄 삭제
-          photos.forEach(function (p) { photoStore.delete(String(p.id)); });
+        // 사진 일괄 삭제
+        photos.forEach(function (p) { photoStore.delete(String(p.id)); });
 
-          // 프로젝트 텍스트 배열 및 수동 회색 지정 데이터 비우기 (도면 형상 캐시는 보존)
-          var req = projStore.get(dxfFile);
-          req.onsuccess = function () {
-            var project = req.result;
-            if (project) {
-              project.texts = [];
-              project.manualGrayGroups = [];
-              project.manualGrayCategories = [];
-              // 도면 자체(DXF 형상 캐시)는 보존하여 도면 유지를 보장
-              project.lastModified = new Date().toISOString();
-              projStore.put(project);
-            }
-          };
+        // 프로젝트 텍스트 배열 및 수동 회색 지정 데이터 비우기 (도면 형상 캐시는 보존)
+        var req = projStore.get(dxfFile);
+        var txPromise = bindTxPromise(tx, req, TX_TIMEOUT_MS, 'deleteProjectData', function () { return photos.length; });
+        req.onsuccess = function () {
+          var project = req.result;
+          if (project) {
+            project.texts = [];
+            project.manualGrayGroups = [];
+            project.manualGrayCategories = [];
+            // 도면 자체(DXF 형상 캐시)는 보존하여 도면 유지를 보장
+            project.lastModified = new Date().toISOString();
+            projStore.put(project);
+          }
+        };
 
-          tx.oncomplete = function () { resolve(photos.length); };
-          tx.onerror = function () { reject(tx.error); };
-        });
+        return txPromise;
       });
     });
   }

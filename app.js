@@ -1777,9 +1777,19 @@ function saveMetadataToLocalFs() {
   }
 
   window.localFs.saveMetadataFile(dxfFileFullName, metadata).then(function (ok) {
-    if (ok) console.log('[localFs] 메타데이터 저장 완료');
+    if (ok) {
+      console.log('[localFs] 메타데이터 저장 완료');
+    } else {
+      console.warn('[localFs] 메타데이터 파일 저장 실패 (ok=false)');
+      if (typeof showToast === 'function') {
+        showToast('⚠️ 메타데이터 파일 저장에 실패했습니다. 폴더 권한을 확인하거나 메뉴의 ZIP 백업을 이용해 주세요.');
+      }
+    }
   }).catch(function (err) {
     console.warn('[localFs] 메타데이터 저장 실패:', err);
+    if (typeof showToast === 'function') {
+      showToast('⚠️ 메타데이터 파일 저장에 실패했습니다. 폴더 권한을 확인하거나 메뉴의 ZIP 백업을 이용해 주세요.');
+    }
   });
 }
 
@@ -5830,8 +5840,8 @@ function addTextAtPosition(xy, textStr) {
   var id = 'text-' + Date.now();
   var t = { id: id, x: xy.x, y: xy.y, text: textStr || '', fontSize: 14 };
   texts.push(t);
+  saveMetadataToLocalFs();
   window.localStore.saveProject(dxfFileFullName, { texts: texts, lastModified: new Date().toISOString() }).then(function () {
-    saveMetadataToLocalFs();
     drawTextMarkers();
     pendingAddPosition = null;
     showToast('텍스트가 추가되었습니다.');
@@ -7127,12 +7137,11 @@ function bindPhotoModal() {
         showToast('도면 제원 등록 및 완료 마커 생성이 완료되었습니다.');
 
         var textsSnapOnly = texts;
+        saveMetadataToLocalFs();
         Promise.all([
           window.localStore.savePhoto(targetDxfFile, newTextFacility),
           window.localStore.saveProject(targetDxfFile, { texts: textsSnapOnly, lastModified: new Date().toISOString() })
-        ]).then(function () {
-          saveMetadataToLocalFs();
-        }).catch(function (err) {
+        ]).catch(function (err) {
           console.error('도면 텍스트 저장 실패:', err);
           showToast('⚠️ 저장소 기록 오류: ' + (err && err.message ? err.message : '다시 확인해 주세요.'));
         });
@@ -7239,11 +7248,11 @@ function bindPhotoModal() {
 
       fsPromise.finally(function () {
         newPhoto._savedToFs = fsAllSuccess;
+        saveMetadataToLocalFs();
         Promise.all([
           window.localStore.savePhoto(targetDxfFile, newPhoto),
           window.localStore.saveProject(targetDxfFile, { texts: textsSnapNew, lastModified: new Date().toISOString() })
         ]).then(function () {
-          saveMetadataToLocalFs();
           cleanPhotoMemory(newPhoto);
           if (!fsAllSuccess && window.localFs && window.localFs.isSupported()) {
             showToast('⚠️ 폴더 기록 실패로 내부저장소에 안전 백업되었습니다. 상단 폴더를 확인해주세요.');
@@ -7410,11 +7419,11 @@ function bindPhotoModal() {
     }
 
     fsSubPromise.finally(function () {
+      saveMetadataToLocalFs();
       Promise.all([
         window.localStore.savePhoto(targetDxfFile, p),
         window.localStore.saveProject(targetDxfFile, { texts: textsSnapEdit, lastModified: new Date().toISOString() })
       ]).then(function () {
-        saveMetadataToLocalFs();
         cleanPhotoMemory(p);
       }).catch(function (err) {
         console.error('수정 저장 실패:', err);
@@ -7465,22 +7474,21 @@ function bindPhotoModal() {
     schedulePostModalMapRefresh();
     showToast(p && p.isTextOnly ? '시설물 제원 데이터를 삭제했습니다.' : '사진과 제원 데이터를 삭제했습니다.');
 
-    // 2) IndexedDB 및 로컬 파일시스템 백그라운드 삭제
+    // 2) IndexedDB 및 로컬 파일시스템 백그라운드 삭제 (서로 독립 실행)
+    if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
+      if (p && p.fileName) {
+        window.localFs.deletePhotoFile(targetDxfFile, p.fileName).catch(function () {});
+      }
+      if (p && p.subPhotos) {
+        p.subPhotos.forEach(function (sp) {
+          if (sp.fileName) window.localFs.deletePhotoFile(targetDxfFile, sp.fileName).catch(function () {});
+        });
+      }
+      saveMetadataToLocalFs();
+    }
     var textsSnapDel = texts;
     window.localStore.deletePhoto(targetPhotoId).then(function () {
       return window.localStore.saveProject(targetDxfFile, { texts: textsSnapDel, lastModified: new Date().toISOString() });
-    }).then(function () {
-      if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
-        if (p && p.fileName) {
-          window.localFs.deletePhotoFile(targetDxfFile, p.fileName).catch(function () {});
-        }
-        if (p && p.subPhotos) {
-          p.subPhotos.forEach(function (sp) {
-            if (sp.fileName) window.localFs.deletePhotoFile(targetDxfFile, sp.fileName).catch(function () {});
-          });
-        }
-        saveMetadataToLocalFs();
-      }
     }).catch(function (err) {
       console.error('삭제 실패:', err);
       showToast('⚠️ 데이터 삭제 저장 중 오류가 발생했습니다.');
@@ -7552,9 +7560,8 @@ function bindTextModal() {
           showToast('텍스트가 수정되었습니다.');
 
           var textsSnapT = texts;
-          window.localStore.saveProject(targetDxfFile, { texts: textsSnapT, lastModified: new Date().toISOString() }).then(function () {
-            saveMetadataToLocalFs();
-          }).catch(function (err) {
+          saveMetadataToLocalFs();
+          window.localStore.saveProject(targetDxfFile, { texts: textsSnapT, lastModified: new Date().toISOString() }).catch(function (err) {
             console.error('텍스트 저장 실패:', err);
             showToast('⚠️ 텍스트 저장 중 오류가 발생했습니다.');
           });
@@ -7588,9 +7595,8 @@ function bindTextModal() {
     showToast('텍스트가 삭제되었습니다.');
 
     var textsSnapDel = texts;
-    window.localStore.saveProject(dxfFileFullName, { texts: textsSnapDel, lastModified: new Date().toISOString() }).then(function () {
-      saveMetadataToLocalFs();
-    }).catch(function (err) {
+    saveMetadataToLocalFs();
+    window.localStore.saveProject(dxfFileFullName, { texts: textsSnapDel, lastModified: new Date().toISOString() }).catch(function (err) {
       console.error('텍스트 삭제 후 저장 실패:', err);
       showToast('⚠️ 텍스트 삭제 저장 중 오류가 발생했습니다.');
     });
@@ -10553,11 +10559,10 @@ function executeRelocationAtLatLng(latLng) {
 
   var targetDxfFile = dxfFileFullName;
   var textsSnapReloc = texts;
+  saveMetadataToLocalFs();
   if (window.localStore && targetDxfFile) {
     window.localStore.savePhoto(targetDxfFile, p).catch(function () {});
-    window.localStore.saveProject(targetDxfFile, { texts: textsSnapReloc, lastModified: new Date().toISOString() }).then(function () {
-      saveMetadataToLocalFs();
-    }).catch(function () {});
+    window.localStore.saveProject(targetDxfFile, { texts: textsSnapReloc, lastModified: new Date().toISOString() }).catch(function () {});
   }
 
   // 5. 모드 정리 및 안내
@@ -10646,15 +10651,15 @@ document.addEventListener('DOMContentLoaded', function () {
 // [V03 방안 2] 객체 표시(레이어·블록별 회색 지정) & 다각형 범위 회색 지정 시스템
 // ==========================================
 function saveManualGrayState() {
-  if (!dxfFileFullName || !window.localStore) return;
+  if (!dxfFileFullName) return;
+  saveMetadataToLocalFs();
+  if (!window.localStore) return;
   var groupArr = Object.keys(manualGrayGroups || {});
   var catArr = Object.keys(manualGrayCategories || {});
   window.localStore.saveProject(dxfFileFullName, {
     manualGrayGroups: groupArr,
     manualGrayCategories: catArr,
     lastModified: new Date().toISOString()
-  }).then(function () {
-    saveMetadataToLocalFs();
   }).catch(function (err) {
     console.warn('[saveManualGrayState] 저장 오류:', err);
   });

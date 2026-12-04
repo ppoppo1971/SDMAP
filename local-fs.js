@@ -15,6 +15,7 @@
   var HANDLE_STORE = 'handles';
   var FAST_TIMEOUT_MS = 1200;
   var WRITE_TIMEOUT_MS = 5000;
+  var META_WRITE_TIMEOUT_MS = 10000;
 
   var _dbInstance = null;
   var _dbPromise = null;
@@ -665,29 +666,56 @@
     return _lastBaseStatus;
   }
 
+  // 타임아웃·오류 시 미완성 writable(.crswap) 잠금을 반드시 abort 정리하는 공통 파일 쓰기 도우미
+  async function _writeBlobSafely(folderHandle, fileName, blob, timeoutMs, logLabel) {
+    if (!folderHandle || !fileName || !blob) return false;
+    var writable = null;
+    var timedOut = false;
+
+    var writeOp = (async function () {
+      try {
+        var fileHandle = await folderHandle.getFileHandle(fileName, { create: true });
+        if (timedOut) return false;
+        writable = await fileHandle.createWritable();
+        if (timedOut) {
+          try { await writable.abort(); } catch (e) {}
+          writable = null;
+          return false;
+        }
+        await writable.write(blob);
+        await writable.close();
+        writable = null;
+        return !timedOut;
+      } catch (err) {
+        console.error('[localFs] ' + logLabel + ' 저장 실패:', fileName, err);
+        if (writable) {
+          try { await writable.abort(); } catch (e) {}
+          writable = null;
+        }
+        return false;
+      }
+    })();
+
+    var ok = await withTimeout(
+      writeOp,
+      timeoutMs || WRITE_TIMEOUT_MS,
+      false,
+      function () {
+        timedOut = true;
+        if (writable) {
+          try { Promise.resolve(writable.abort()).catch(function () {}); } catch (e) {}
+        }
+      }
+    );
+    return ok === true;
+  }
+
   // 사진 파일을 도면 폴더에 직접 저장
   async function savePhotoFile(drawingName, fileName, blob) {
     if (!drawingName || !fileName || !blob) return false;
     var folderHandle = await getDrawingFolder(drawingName, true);
     if (!folderHandle) return false;
-
-    var writeOp = (async function () {
-      var fileHandle = await folderHandle.getFileHandle(fileName, { create: true });
-      var writable = await fileHandle.createWritable();
-      await writable.write(blob);
-      await writable.close();
-      return true;
-    })();
-
-    var ok = await withTimeout(
-      writeOp.catch(function (err) {
-        console.error('[localFs] 사진 파일 저장 실패:', fileName, err);
-        return false;
-      }),
-      WRITE_TIMEOUT_MS,
-      false
-    );
-    return ok === true;
+    return await _writeBlobSafely(folderHandle, fileName, blob, WRITE_TIMEOUT_MS, '사진 파일');
   }
 
   // 도면별 메타데이터 JSON 순차 쓰기 대기열 및 최신 스냅샷 병합 상태 (연속 저장 시 파일 충돌·중복 I/O 원천 차단)
@@ -699,29 +727,34 @@
 
     var cleanName = sanitizeDrawingName(drawingName);
     var metaFileName = cleanName + '_metadata.json';
-
-    var writeOp = (async function () {
-      var jsonStr = JSON.stringify(metadata, null, 2);
-      var blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
-      var fileHandle = await folderHandle.getFileHandle(metaFileName, { create: true });
-      var writable = await fileHandle.createWritable();
-      await writable.write(blob);
-      await writable.close();
-      return true;
-    })();
-
-    var ok = await withTimeout(
-      writeOp.catch(function (err) {
-        console.error('[localFs] 메타데이터 저장 실패:', err);
-        return false;
-      }),
-      WRITE_TIMEOUT_MS,
-      false
-    );
-    return ok === true;
+    var jsonStr = JSON.stringify(metadata, null, 2);
+    var blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+    return await _writeBlobSafely(folderHandle, metaFileName, blob, META_WRITE_TIMEOUT_MS, '메타데이터');
   }
 
-  // 도면 폴더 내의 메타데이터 JSON 파일 저장 (직렬 순차 잠금 + 대기 중 중복 요청 최신본 자동 병합)
+  // 일시적 파일 잠금·SAF 지연 시 자동 재시도 (더 최신 스냅샷이 대기 중이면 즉시 반환해 최신본 우선 기록)
+  async function _writeMetadataSnapshotWithRetry(drawingName, metadata, maxAttempts) {
+    var total = maxAttempts || 3;
+    var cleanName = sanitizeDrawingName(drawingName);
+    for (var attempt = 1; attempt <= total; attempt++) {
+      var ok = await _writeMetadataSnapshotOnce(drawingName, metadata);
+      if (ok) return true;
+      var qState = _metaWriteQueues[cleanName];
+      if (qState && qState.latestMeta !== null) {
+        return false;
+      }
+      if (attempt < total) {
+        await new Promise(function (resolve) { setTimeout(resolve, 350 * attempt); });
+        qState = _metaWriteQueues[cleanName];
+        if (qState && qState.latestMeta !== null) {
+          return false;
+        }
+      }
+    }
+    return false;
+  }
+
+  // 도면 폴더 내의 메타데이터 JSON 파일 저장 (직렬 순차 잠금 + 대기 중 중복 요청 최신본 자동 병합 + 자동 재시도)
   function saveMetadataFile(drawingName, metadata) {
     if (!drawingName || !metadata) return Promise.resolve(false);
     var cleanName = sanitizeDrawingName(drawingName);
@@ -739,15 +772,21 @@
 
       (async function drain() {
         var lastOk = false;
-        while (state.latestMeta !== null) {
-          var payload = state.latestMeta;
-          state.latestMeta = null;
-          lastOk = await _writeMetadataSnapshotOnce(drawingName, payload);
-        }
-        state.running = false;
-        var callbacks = state.waiters.splice(0, state.waiters.length);
-        for (var i = 0; i < callbacks.length; i++) {
-          try { callbacks[i](lastOk); } catch (e) {}
+        try {
+          while (state.latestMeta !== null) {
+            var payload = state.latestMeta;
+            state.latestMeta = null;
+            lastOk = await _writeMetadataSnapshotWithRetry(drawingName, payload, 3);
+          }
+        } catch (err) {
+          console.error('[localFs] 메타데이터 저장 대기열 오류:', err);
+          lastOk = false;
+        } finally {
+          state.running = false;
+          var callbacks = state.waiters.splice(0, state.waiters.length);
+          for (var i = 0; i < callbacks.length; i++) {
+            try { callbacks[i](lastOk); } catch (e) {}
+          }
         }
       })();
     });
