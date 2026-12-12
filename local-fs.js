@@ -1,11 +1,12 @@
 /**
- * local-fs.js - 안드로이드/PC 브라우저 File System Access API 기반 로컬 내부저장소 관리 모듈 (V02 안정화 버전)
+ * local-fs.js - 안드로이드/PC 브라우저 File System Access API 기반 로컬 내부저장소 관리 모듈 (V06 안정화 버전)
  *
  * 핵심 안정화 사항:
- * 1. 모든 비대화형 IndexedDB / FileSystem 호출에 1.0~1.2초 타임아웃 적용 (안드로이드 구형/죽은 핸들 무한대기 원천 차단)
- * 2. 응답 없는 손상 핸들 감지 시 즉시 자동 초기화(Self-Healing)로 앱 멈춤 방지
+ * 1. 안드로이드 SAF 폴더 지연을 견딜 수 있는 충분한 타임아웃 적용 및 단순 타임아웃 시 저장 핸들 자동 삭제 방지
+ * 2. 명시적으로 손상/삭제 확인된 핸들(NotFoundError/InvalidStateError)만 안전하게 초기화(onblocked 방어 포함)
  * 3. 도면별 실제 쓰기 준비 완료 상태(isReadySync) 메모리 캐싱 -> 촬영 버튼 터치 시 0.0초 동기 실행 보장
  * 4. showDirectoryPicker / requestPermission 호출 시 비동기 선행 대기 제거 -> 안드로이드 사용자 터치 제스처 100% 보존
+ * 5. 삭제/이름변경/쓰기 결과 정확 반환, writable.abort() 잠금 정리, 한글 NFC 정규화 및 타 도면 사진 오매칭 차단
  */
 (function (window) {
   'use strict';
@@ -13,7 +14,13 @@
   var DB_NAME = 'SDMAP_LOCAL_FS';
   var DB_VERSION = 1;
   var HANDLE_STORE = 'handles';
-  var FAST_TIMEOUT_MS = 1200;
+  var FAST_TIMEOUT_MS = 3000;
+  var DB_OPEN_TIMEOUT_MS = 4000;
+  var HANDLE_LOAD_TIMEOUT_MS = 4000;
+  var PERM_TIMEOUT_MS = 3000;
+  var PROBE_TIMEOUT_MS = 3500;
+  var DIR_SCAN_TIMEOUT_MS = 6000;
+  var META_READ_TIMEOUT_MS = 6000;
   var WRITE_TIMEOUT_MS = 5000;
   var META_WRITE_TIMEOUT_MS = 10000;
 
@@ -69,16 +76,23 @@
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   }
 
+  // 한글 파일명 비교용 NFC 정규화
+  function normalizeName(str) {
+    if (!str) return '';
+    var s = String(str);
+    return typeof s.normalize === 'function' ? s.normalize('NFC') : s;
+  }
+
   // 폴더/파일명 안전화 (확장자 제거 및 특수문자 변환)
   function sanitizeDrawingName(dxfFullName) {
     if (!dxfFullName) return '미지정도면';
-    var clean = String(dxfFullName).replace(/\.[^/.]+$/, '');
+    var clean = normalizeName(dxfFullName).replace(/\.[^/.]+$/, '');
     return clean.replace(/[\\/:*?"<>|]/g, '_').trim() || '미지정도면';
   }
 
-  // 손상되거나 응답 없는 폴더 핸들 및 DB 완전 초기화 (자동 복구)
+  // 명시적 초기화 또는 회복 불가 손상(NotFoundError/InvalidStateError)이 확인된 핸들/DB 정리
   function purgeDeadStorage(reason) {
-    console.warn('[localFs] 응답 없는 폴더 핸들 자동 초기화:', reason || '');
+    console.warn('[localFs] 손상/삭제된 폴더 핸들 초기화:', reason || '');
     _baseDirHandle = null;
     _baseDirName = '';
     _basePermissionGranted = false;
@@ -100,7 +114,13 @@
 
     try {
       if (window.indexedDB) {
-        indexedDB.deleteDatabase(DB_NAME);
+        var delReq = indexedDB.deleteDatabase(DB_NAME);
+        delReq.onblocked = function () {
+          console.warn('[localFs] deleteDatabase blocked (다른 연결 대기 중)');
+        };
+        delReq.onerror = function () {
+          console.warn('[localFs] deleteDatabase error:', delReq.error);
+        };
       }
     } catch (e3) {}
   }
@@ -127,7 +147,7 @@
     });
   }
 
-  // IndexedDB 열기 (타임아웃 보호 포함)
+  // IndexedDB 열기 (타임아웃 시 DB를 삭제하지 않고 일시 지연으로 처리)
   function openDbSafe() {
     if (_dbInstance) return Promise.resolve(_dbInstance);
     if (!_dbPromise) {
@@ -140,6 +160,7 @@
         try {
           request = indexedDB.open(DB_NAME, DB_VERSION);
         } catch (err) {
+          _dbPromise = null;
           resolve(null);
           return;
         }
@@ -152,7 +173,17 @@
           } catch (ue) {}
         };
         request.onsuccess = function (e) {
-          _dbInstance = e.target.result;
+          var db = e.target.result;
+          _dbInstance = db;
+          db.onversionchange = function () {
+            _dbInstance = null;
+            _dbPromise = null;
+            try { db.close(); } catch (ce) {}
+          };
+          db.onclose = function () {
+            _dbInstance = null;
+            _dbPromise = null;
+          };
           resolve(_dbInstance);
         };
         request.onerror = function () {
@@ -160,17 +191,21 @@
           resolve(null);
         };
         request.onblocked = function () {
+          console.warn('[localFs] openDbSafe blocked');
           _dbPromise = null;
           resolve(null);
         };
       });
     }
-    return withTimeout(_dbPromise, FAST_TIMEOUT_MS, null, function () {
-      purgeDeadStorage('openDb timeout');
+    return withTimeout(_dbPromise, DB_OPEN_TIMEOUT_MS, null, function () {
+      console.warn('[localFs] openDbSafe timeout (일시적 지연 - 저장 핸들 유지)');
+      if (!_dbInstance) {
+        _dbPromise = null;
+      }
     });
   }
 
-  // 저장된 루트 폴더 핸들 불러오기 (타임아웃 및 자동 복구 포함)
+  // 저장된 루트 폴더 핸들 불러오기 (타임아웃 시 핸들 삭제 금지 - 일시 지연으로 처리)
   function loadSavedBaseDirHandle() {
     if (_baseDirHandle) return Promise.resolve(_baseDirHandle);
     return openDbSafe().then(function (db) {
@@ -192,18 +227,22 @@
               resolve(null);
             }
           };
-          req.onerror = function () { resolve(null); };
+          req.onerror = function () { resolve('__error__'); };
         } catch (e) {
-          resolve(null);
+          if (e && e.name === 'InvalidStateError') {
+            _dbInstance = null;
+            _dbPromise = null;
+          }
+          resolve('__error__');
         }
       });
-      return withTimeout(readPromise, FAST_TIMEOUT_MS, '__timeout__').then(function (res) {
-        if (res === '__timeout__') {
-          purgeDeadStorage('loadSavedBaseDirHandle timeout');
+      return withTimeout(readPromise, HANDLE_LOAD_TIMEOUT_MS, '__timeout__').then(function (res) {
+        if (res === '__timeout__' || res === '__error__') {
+          console.warn('[localFs] loadSavedBaseDirHandle 일시 지연/오류 (' + res + ') - 저장 핸들 유지');
           return null;
         }
-        if (!res && _baseDirName) {
-          // 핸들이 없는데 이름만 남은 불일치 상태 정리
+        if (res === null && _baseDirName) {
+          // DB 조회가 정상 완료되었으나 핸들이 없는 불일치 상태만 정리
           _baseDirName = '';
           try { localStorage.removeItem('sdmap_base_dir_name'); } catch (e) {}
         }
@@ -242,25 +281,40 @@
     });
   }
 
-  // 안전한 queryPermission (무한 대기 시 죽은 핸들로 판정)
+  // 안전한 queryPermission (단순 타임아웃 시 핸들 유지, 명시적 손상 오류만 초기화)
   async function queryPermissionSafe(handle, readWrite) {
     if (!handle || typeof handle.queryPermission !== 'function') return 'granted';
     var mode = readWrite ? 'readwrite' : 'read';
     var permPromise;
     try {
-      permPromise = handle.queryPermission({ mode: mode });
+      permPromise = Promise.resolve(handle.queryPermission({ mode: mode })).then(
+        function (val) { return { status: val || 'prompt' }; },
+        function (err) { return { status: '__error__', err: err }; }
+      );
     } catch (e) {
+      if (e && (e.name === 'InvalidStateError' || e.name === 'NotFoundError')) {
+        purgeDeadStorage('queryPermission sync ' + e.name);
+        return 'dead';
+      }
       return 'prompt';
     }
-    var res = await withTimeout(permPromise, 1000, '__timeout__');
-    if (res === '__timeout__') {
-      purgeDeadStorage('queryPermission timeout');
-      return 'dead';
+    var res = await withTimeout(permPromise, PERM_TIMEOUT_MS, { status: '__timeout__' });
+    if (!res || res.status === '__timeout__') {
+      console.warn('[localFs] queryPermissionSafe timeout (일시적 SAF 지연 - 핸들 유지)');
+      return 'timeout';
     }
-    return res || 'prompt';
+    if (res.status === '__error__') {
+      var err = res.err;
+      if (err && (err.name === 'InvalidStateError' || err.name === 'NotFoundError')) {
+        purgeDeadStorage('queryPermission ' + err.name);
+        return 'dead';
+      }
+      return 'prompt';
+    }
+    return res.status || 'prompt';
   }
 
-  // 실제 디스크 상에 폴더가 살아있는지 빠르게 점검 (1초 제한)
+  // 실제 디스크 상에 폴더가 살아있는지 점검 (안드로이드 SAF 지연 허용, 타임아웃 시 핸들 유지)
   async function probeDirectoryAlive(handle) {
     if (!handle) return false;
     var probePromise = (async function () {
@@ -277,18 +331,25 @@
     var status = await withTimeout(
       probePromise.catch(function (err) {
         if (err && err.name === 'NotFoundError') return 'not_found';
+        if (err && err.name === 'InvalidStateError') return 'invalid_state';
         if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) return 'not_allowed';
         return 'error';
       }),
-      1000,
+      PROBE_TIMEOUT_MS,
       '__timeout__'
     );
 
-    if (status === '__timeout__' || status === 'not_found') {
+    if (status === 'not_found' || status === 'invalid_state') {
       purgeDeadStorage('directory probe: ' + status);
       return false;
     }
-    if (status === 'not_allowed') {
+    if (status === '__timeout__') {
+      console.warn('[localFs] probeDirectoryAlive timeout (일시적 SAF 지연 - 핸들 유지)');
+      _basePermissionGranted = false;
+      _lastBaseStatus = 'prompt';
+      return false;
+    }
+    if (status === 'not_allowed' || status === 'error') {
       _basePermissionGranted = false;
       _lastBaseStatus = 'prompt';
       return false;
@@ -300,7 +361,7 @@
   async function verifyPermission(handle, readWrite) {
     if (!handle) return false;
     var perm = await queryPermissionSafe(handle, readWrite);
-    if (perm === 'dead') return false;
+    if (perm === 'dead' || perm === 'timeout') return false;
     if (perm === 'granted') {
       if (readWrite && handle === _baseDirHandle) _basePermissionGranted = true;
       return true;
@@ -339,7 +400,9 @@
       var permPromise = _baseDirHandle.requestPermission({ mode: 'readwrite' });
       var perm = await withTimeout(permPromise, 15000, '__timeout__');
       if (perm === '__timeout__') {
-        purgeDeadStorage('requestPermission timeout');
+        console.warn('[localFs] requestPermission timeout (응답 지연 - 핸들 유지)');
+        _basePermissionGranted = false;
+        _lastBaseStatus = 'prompt';
         return false;
       }
       if (perm !== 'granted') {
@@ -363,8 +426,8 @@
       return true;
     } catch (err) {
       console.warn('[localFs] 기존 폴더 권한 승인 실패:', err);
-      if (err && err.name === 'NotFoundError') {
-        clearBaseDirHandle();
+      if (err && (err.name === 'NotFoundError' || err.name === 'InvalidStateError')) {
+        purgeDeadStorage('requestPermission ' + err.name);
       }
       return false;
     }
@@ -527,7 +590,7 @@
 
     // 쓰기 모드: 이미 권한이 있는지 먼저 확인
     var wPerm = _basePermissionGranted ? 'granted' : await queryPermissionSafe(_baseDirHandle, true);
-    if (wPerm === 'dead') return null;
+    if (wPerm === 'dead' || wPerm === 'timeout') return null;
     if (wPerm !== 'granted') {
       var ok = await verifyPermission(_baseDirHandle, true);
       if (!ok) return null;
@@ -584,13 +647,19 @@
       return 'no_folder';
     }
 
-    // 1. 루트 작업 폴더 권한 확인 (1초 타임아웃)
+    // 1. 루트 작업 폴더 권한 확인 (3초 타임아웃 - 지연 시 핸들 유지)
     var perm = await queryPermissionSafe(_baseDirHandle, true);
     if (perm === 'dead' || !_baseDirHandle) {
       _basePermissionGranted = false;
       delete _verifiedDrawings[cleanName];
       _lastBaseStatus = 'no_folder';
       return 'no_folder';
+    }
+    if (perm === 'timeout') {
+      _basePermissionGranted = false;
+      delete _verifiedDrawings[cleanName];
+      _lastBaseStatus = 'prompt';
+      return 'prompt';
     }
     if (perm !== 'granted') {
       _basePermissionGranted = false;
@@ -599,7 +668,7 @@
       return perm;
     }
 
-    // 2. 루트 폴더 실제 디스크 존재 여부 확인 (1초 타임아웃)
+    // 2. 루트 폴더 실제 디스크 존재 여부 확인 (3.5초 타임아웃 - 지연 시 핸들 유지)
     var alive = await probeDirectoryAlive(_baseDirHandle);
     if (!alive || !_baseDirHandle) {
       _basePermissionGranted = false;
@@ -672,26 +741,38 @@
     var writable = null;
     var timedOut = false;
 
+    function abortWritableSafe() {
+      var w = writable;
+      writable = null;
+      if (w && typeof w.abort === 'function') {
+        try {
+          return Promise.resolve(w.abort()).catch(function () {});
+        } catch (e) {}
+      }
+      return Promise.resolve();
+    }
+
     var writeOp = (async function () {
       try {
         var fileHandle = await folderHandle.getFileHandle(fileName, { create: true });
         if (timedOut) return false;
         writable = await fileHandle.createWritable();
         if (timedOut) {
-          try { await writable.abort(); } catch (e) {}
-          writable = null;
+          await abortWritableSafe();
           return false;
         }
         await writable.write(blob);
-        await writable.close();
+        if (timedOut) {
+          await abortWritableSafe();
+          return false;
+        }
+        var closing = writable;
         writable = null;
+        await closing.close();
         return !timedOut;
       } catch (err) {
         console.error('[localFs] ' + logLabel + ' 저장 실패:', fileName, err);
-        if (writable) {
-          try { await writable.abort(); } catch (e) {}
-          writable = null;
-        }
+        await abortWritableSafe();
         return false;
       }
     })();
@@ -702,9 +783,7 @@
       false,
       function () {
         timedOut = true;
-        if (writable) {
-          try { Promise.resolve(writable.abort()).catch(function () {}); } catch (e) {}
-        }
+        abortWritableSafe();
       }
     );
     return ok === true;
@@ -792,55 +871,149 @@
     });
   }
 
-  // 도면 폴더 내의 메타데이터 JSON 읽기
-  async function loadMetadataFile(drawingName) {
-    var folderHandle = await getDrawingFolder(drawingName, false);
-    if (!folderHandle) return null;
-
+  // 도면 폴더 내의 메타데이터 JSON 읽기 (타임아웃/오류/미존재를 정확히 구분하여 반환)
+  async function loadMetadataFileWithStatus(drawingName) {
+    if (!drawingName) return { status: 'error', data: null };
     var cleanName = sanitizeDrawingName(drawingName);
+
+    if (!_baseDirHandle) {
+      _baseDirHandle = await loadSavedBaseDirHandle();
+    }
+    if (!_baseDirHandle) {
+      return { status: 'error', data: null };
+    }
+
+    var rPerm = _basePermissionGranted ? 'granted' : await queryPermissionSafe(_baseDirHandle, false);
+    if (rPerm === 'timeout') {
+      return { status: 'timeout', data: null };
+    }
+    if (rPerm !== 'granted') {
+      return { status: 'error', data: null };
+    }
+
+    var folderHandle = null;
+    if (_drawingFolderHandles[cleanName]) {
+      folderHandle = _drawingFolderHandles[cleanName];
+    } else {
+      var dirOp = Promise.resolve().then(function () {
+        return _baseDirHandle.getDirectoryHandle(cleanName, { create: false });
+      }).then(
+        function (sub) { return { ok: true, sub: sub }; },
+        function (err) { return { ok: false, err: err }; }
+      );
+      var dirRes = await withTimeout(dirOp, FAST_TIMEOUT_MS, { ok: false, timeout: true });
+      if (dirRes && dirRes.timeout) {
+        return { status: 'timeout', data: null };
+      }
+      if (!dirRes || !dirRes.ok || !dirRes.sub) {
+        if (dirRes && dirRes.err && dirRes.err.name === 'NotFoundError') {
+          return { status: 'not_found', data: null };
+        }
+        return { status: 'error', data: null };
+      }
+      folderHandle = dirRes.sub;
+      _drawingFolderHandles[cleanName] = folderHandle;
+    }
+
     var metaFileName = cleanName + '_metadata.json';
 
     var readOp = (async function () {
       var fileHandle = null;
       try {
         fileHandle = await folderHandle.getFileHandle(metaFileName);
-      } catch (e) {
-        fileHandle = await folderHandle.getFileHandle('metadata.json');
+      } catch (e1) {
+        if (e1 && e1.name !== 'NotFoundError') {
+          return { status: 'error', data: null };
+        }
+        try {
+          fileHandle = await folderHandle.getFileHandle('metadata.json');
+        } catch (e2) {
+          if (e2 && e2.name === 'NotFoundError') {
+            return { status: 'not_found', data: null };
+          }
+          return { status: 'error', data: null };
+        }
       }
-      var file = await fileHandle.getFile();
-      var text = await file.text();
-      return JSON.parse(text);
+      try {
+        var file = await fileHandle.getFile();
+        var text = await file.text();
+        var parsed = JSON.parse(text);
+        return { status: 'ok', data: parsed };
+      } catch (readErr) {
+        return { status: 'error', data: null };
+      }
     })();
 
-    return await withTimeout(readOp.catch(function () { return null; }), 2000, null);
+    var res = await withTimeout(
+      readOp.catch(function () { return { status: 'error', data: null }; }),
+      META_READ_TIMEOUT_MS,
+      { status: 'timeout', data: null }
+    );
+    if (!res || !res.status) {
+      return { status: 'error', data: null };
+    }
+    return { status: res.status, data: res.status === 'ok' ? res.data : null };
+  }
+
+  // 도면 폴더 내의 메타데이터 JSON 읽기 (기존 호환 API)
+  async function loadMetadataFile(drawingName) {
+    var res = await loadMetadataFileWithStatus(drawingName);
+    return (res && res.status === 'ok') ? res.data : null;
   }
 
   // 디렉토리 핸들 내에서 타임스탬프 불일치/이전 파일명 패턴 자동 감지 및 스마트 복구 검색
-  async function findMatchingPhotoInFolder(dirHandle, targetFileName) {
+  // (NFC 정규화, 대용량 폴더 6초 스캔 타임아웃, 루트 스캔 시 도면 접두사 필터링, wasFallbackMatch 표시)
+  async function findMatchingPhotoInFolder(dirHandle, targetFileName, options) {
     if (!dirHandle || !targetFileName) return null;
-    var targetLower = targetFileName.toLowerCase();
+    var targetNfc = normalizeName(targetFileName);
+    var targetLower = targetNfc.toLowerCase();
+    var reqPrefixLower = (options && options.requiredPrefix)
+      ? normalizeName(options.requiredPrefix).toLowerCase()
+      : '';
 
     var isSub = false;
     var targetNum = '';
     var targetSubIdx = null;
 
-    var mSub = targetFileName.match(/_photo_([^_]+)_(\d{1,4})_\d{10,14}\.jpg$/i) || targetFileName.match(/_photo_([^_]+)_(\d{1,4})\.jpg$/i);
-    if (mSub) {
+    // 1) V06 명시적 _sub<idx> 패턴 (밑줄 포함 사진번호 1_2 등 지원)
+    var mNamedSub = targetNfc.match(/_photo_(.+?)_sub(\d{1,4})(?:_\d+(?:_\d+)?)?\.jpe?g$/i);
+    // 2) V06 메인 사진 패턴 (13~14자리 밀리초 타임스탬프; 1_2_<13자리>를 레거시 추가사진으로 오판하지 않도록 선행 매칭)
+    var mV06Main = !mNamedSub && targetNfc.match(/_photo_(.+?)_\d{13,14}(?:_\d{1,4})?\.jpe?g$/i);
+    // 3) 레거시 V05 추가사진 패턴 (10~12자리 타임스탬프 또는 타임스탬프 없음)
+    var mLegacySub = !mNamedSub && !mV06Main && (
+      targetNfc.match(/_photo_(.+?)_(\d{1,4})_\d{10,12}\.jpe?g$/i) ||
+      targetNfc.match(/_photo_([^_]+)_(\d{1,4})\.jpe?g$/i)
+    );
+
+    if (mNamedSub) {
       isSub = true;
-      targetNum = mSub[1];
-      targetSubIdx = mSub[2];
+      targetNum = mNamedSub[1];
+      targetSubIdx = mNamedSub[2];
+    } else if (mV06Main) {
+      isSub = false;
+      targetNum = mV06Main[1];
+    } else if (mLegacySub) {
+      isSub = true;
+      targetNum = mLegacySub[1];
+      targetSubIdx = mLegacySub[2];
     } else {
-      var mMain = targetFileName.match(/_photo_([^_]+)_\d{10,14}\.jpg$/i) || targetFileName.match(/_photo_([^_]+)\.jpg$/i);
-      if (mMain) {
-        targetNum = mMain[1];
+      var mLegacyMain = targetNfc.match(/_photo_(.+?)_\d{10,12}\.jpe?g$/i) ||
+        targetNfc.match(/_photo_(.+?)\.jpe?g$/i);
+      if (mLegacyMain) {
+        targetNum = mLegacyMain[1];
       } else {
-        var mSimpleSub = targetFileName.match(/^([^_]+)_(\d{1,4})\.jpg$/i);
-        if (mSimpleSub) {
+        var mSimpleNamedSub = targetNfc.match(/^(.+?)_sub(\d{1,4})\.jpe?g$/i);
+        var mSimpleSub = !mSimpleNamedSub && targetNfc.match(/^([^_]+)_(\d{1,4})\.jpe?g$/i);
+        if (mSimpleNamedSub) {
+          isSub = true;
+          targetNum = mSimpleNamedSub[1];
+          targetSubIdx = mSimpleNamedSub[2];
+        } else if (mSimpleSub) {
           isSub = true;
           targetNum = mSimpleSub[1];
           targetSubIdx = mSimpleSub[2];
         } else {
-          var mSimpleNum = targetFileName.match(/^([^_]+)\.jpg$/i);
+          var mSimpleNum = targetNfc.match(/^(.+?)\.jpe?g$/i);
           if (mSimpleNum) targetNum = mSimpleNum[1];
         }
       }
@@ -859,16 +1032,21 @@
         }
       }
       return true;
-    })().catch(function () { return false; }), 2000, false);
+    })().catch(function () { return false; }), DIR_SCAN_TIMEOUT_MS, false);
 
     if (!scanOk) return null;
 
+    // 1차: NFC 정규화 대소문자 무시 일치 검색
     for (var i = 0; i < entries.length; i++) {
-      if (entries[i].name.toLowerCase() === targetLower) {
+      var exactNameNfc = normalizeName(entries[i].name);
+      var exactNameLower = exactNameNfc.toLowerCase();
+      if (reqPrefixLower && exactNameLower.indexOf(reqPrefixLower) !== 0) continue;
+      if (exactNameLower === targetLower) {
         try {
-          var f = await withTimeout(entries[i].getFile(), 1500, null);
+          var f = await withTimeout(entries[i].getFile(), FAST_TIMEOUT_MS, null);
           if (f) {
             f.actualFileName = entries[i].name;
+            f.wasFallbackMatch = true;
             return f;
           }
         } catch (e1) {}
@@ -876,47 +1054,50 @@
     }
 
     if (!targetNum) return null;
+    var targetNumNfc = normalizeName(targetNum);
+    var targetNumLower = targetNumNfc.toLowerCase();
+    var escapedNum = targetNumNfc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+    // 2차: 사진 번호/추가사진 순번 휴리스틱 복구 검색
     for (var j = 0; j < entries.length; j++) {
-      var name = entries[j].name;
+      var rawName = entries[j].name;
+      var name = normalizeName(rawName);
       var nameLower = name.toLowerCase();
       if (!nameLower.endsWith('.jpg') && !nameLower.endsWith('.jpeg')) continue;
+      if (reqPrefixLower && nameLower.indexOf(reqPrefixLower) !== 0) continue;
 
       if (isSub) {
-        var subPattern1 = '_photo_' + targetNum + '_' + targetSubIdx + '_';
-        var subPattern2 = '_' + targetNum + '_' + targetSubIdx + '.';
-        var subPattern3 = targetNum + '_' + targetSubIdx + '.';
-        if (name.indexOf(subPattern1) !== -1 || nameLower.indexOf(subPattern2) !== -1 || nameLower.indexOf(subPattern3) === 0) {
+        var subNamedRegex = new RegExp('_photo_' + escapedNum + '_sub' + targetSubIdx + '(?:_\\d+(?:_\\d+)?)?\\.jpe?g$', 'i');
+        var subLegacyTsRegex = new RegExp('_photo_' + escapedNum + '_' + targetSubIdx + '_\\d{10,12}\\.jpe?g$', 'i');
+        var subLegacyNoTsRegex = new RegExp('_photo_' + escapedNum + '_' + targetSubIdx + '\\.jpe?g$', 'i');
+        var subSimpleRegex = new RegExp('^' + escapedNum + '_(?:sub)?' + targetSubIdx + '\\.jpe?g$', 'i');
+        if (subNamedRegex.test(name) ||
+            subLegacyTsRegex.test(name) ||
+            subLegacyNoTsRegex.test(name) ||
+            subSimpleRegex.test(name)) {
           try {
-            var sf = await withTimeout(entries[j].getFile(), 1500, null);
+            var sf = await withTimeout(entries[j].getFile(), FAST_TIMEOUT_MS, null);
             if (sf) {
-              sf.actualFileName = name;
+              sf.actualFileName = rawName;
+              sf.wasFallbackMatch = true;
               return sf;
             }
           } catch (e2) {}
         }
       } else {
-        var mainRegex = new RegExp('_photo_' + targetNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '_(\\d{10,14})\\.jpg$', 'i');
-        var mainSimple = new RegExp('^' + targetNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.jpg$', 'i');
-        if (mainRegex.test(name) || mainSimple.test(name)) {
+        if (nameLower.indexOf('_photo_' + targetNumLower + '_sub') !== -1) continue;
+        var mainRegex = new RegExp('_photo_' + escapedNum + '_(\\d{10,14})(?:_\\d{1,4})?\\.jpe?g$', 'i');
+        var mainNoTsRegex = new RegExp('_photo_' + escapedNum + '\\.jpe?g$', 'i');
+        var mainSimple = new RegExp('^' + escapedNum + '\\.jpe?g$', 'i');
+        if (mainRegex.test(name) || mainNoTsRegex.test(name) || mainSimple.test(name)) {
           try {
-            var mf = await withTimeout(entries[j].getFile(), 1500, null);
+            var mf = await withTimeout(entries[j].getFile(), FAST_TIMEOUT_MS, null);
             if (mf) {
-              mf.actualFileName = name;
+              mf.actualFileName = rawName;
+              mf.wasFallbackMatch = true;
               return mf;
             }
           } catch (e3) {}
-        } else if (name.indexOf('_photo_' + targetNum + '_') !== -1) {
-          var checkSub = name.match(new RegExp('_photo_' + targetNum.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '_(\\d+)_'));
-          if (!checkSub || checkSub[1].length >= 10) {
-            try {
-              var mf2 = await withTimeout(entries[j].getFile(), 1500, null);
-              if (mf2) {
-                mf2.actualFileName = name;
-                return mf2;
-              }
-            } catch (e4) {}
-          }
         }
       }
     }
@@ -924,44 +1105,156 @@
     return null;
   }
 
-  // 도면 폴더 내의 사진 파일 이름 변경
+  // 도면 폴더 내의 사진 파일 이름 변경 (move 결과 정확 검증 + 실패/타임아웃 시 복사-삭제 폴백 및 writable.abort 정리)
   async function renamePhotoFile(drawingName, oldFileName, newFileName) {
-    if (!drawingName || !oldFileName || !newFileName || oldFileName === newFileName) return true;
+    if (!drawingName || !oldFileName || !newFileName) return false;
+    if (oldFileName === newFileName) return true;
     var folderHandle = await getDrawingFolder(drawingName, true);
     if (!folderHandle) return false;
-    try {
-      var oldHandle = await withTimeout(folderHandle.getFileHandle(oldFileName, { create: false }), FAST_TIMEOUT_MS, null);
-      if (!oldHandle) return false;
-      if (typeof oldHandle.move === 'function') {
-        await withTimeout(oldHandle.move(newFileName), WRITE_TIMEOUT_MS, null);
+
+    var oldHandle = await withTimeout(
+      folderHandle.getFileHandle(oldFileName, { create: false }).catch(function () { return null; }),
+      FAST_TIMEOUT_MS,
+      null
+    );
+    if (!oldHandle) return false;
+
+    // 1차: FileSystemFileHandle.move() 시도
+    if (typeof oldHandle.move === 'function') {
+      var moveOp = Promise.resolve().then(function () {
+        return oldHandle.move(newFileName);
+      }).then(
+        function () { return { ok: true }; },
+        function (err) { return { ok: false, err: err }; }
+      );
+      var moveRes = await withTimeout(moveOp, WRITE_TIMEOUT_MS, { ok: false, timeout: true });
+      if (moveRes && moveRes.ok) {
         return true;
       }
-      var oldFile = await withTimeout(oldHandle.getFile(), FAST_TIMEOUT_MS, null);
+      console.warn(
+        '[localFs] oldHandle.move 실패/타임아웃 -> 복사-삭제 폴백 진행:',
+        oldFileName, '->', newFileName,
+        moveRes && (moveRes.timeout ? 'timeout' : moveRes.err)
+      );
+      // move가 타임아웃되었으나 실제로 이동이 완료된 경우 확인
+      var verifyOld = await withTimeout(
+        folderHandle.getFileHandle(oldFileName, { create: false }).catch(function () { return null; }),
+        FAST_TIMEOUT_MS,
+        null
+      );
+      if (!verifyOld) {
+        var verifyNew = await withTimeout(
+          folderHandle.getFileHandle(newFileName, { create: false }).catch(function () { return null; }),
+          FAST_TIMEOUT_MS,
+          null
+        );
+        return !!verifyNew;
+      }
+      oldHandle = verifyOld;
+    }
+
+    // 2차 폴백: 복사 후 원본 삭제 (writable.abort() 정리 보장)
+    var writable = null;
+    try {
+      var oldFile = await withTimeout(
+        oldHandle.getFile().catch(function () { return null; }),
+        FAST_TIMEOUT_MS,
+        null
+      );
       if (!oldFile) return false;
-      var newHandle = await folderHandle.getFileHandle(newFileName, { create: true });
-      var writable = await newHandle.createWritable();
-      await writable.write(oldFile);
-      await writable.close();
-      await folderHandle.removeEntry(oldFileName);
+
+      var newHandle = await withTimeout(
+        folderHandle.getFileHandle(newFileName, { create: true }).catch(function () { return null; }),
+        FAST_TIMEOUT_MS,
+        null
+      );
+      if (!newHandle) return false;
+
+      var timedOut = false;
+      var writeCopyOp = (async function () {
+        writable = await newHandle.createWritable();
+        if (timedOut) {
+          var w0 = writable;
+          writable = null;
+          await Promise.resolve(w0.abort()).catch(function () {});
+          return false;
+        }
+        await writable.write(oldFile);
+        if (timedOut) {
+          var w1 = writable;
+          writable = null;
+          await Promise.resolve(w1.abort()).catch(function () {});
+          return false;
+        }
+        var closing = writable;
+        writable = null;
+        await closing.close();
+        return !timedOut;
+      })().catch(async function (wErr) {
+        if (writable) {
+          var w2 = writable;
+          writable = null;
+          await Promise.resolve(w2.abort()).catch(function () {});
+        }
+        throw wErr;
+      });
+
+      var copyOk = await withTimeout(writeCopyOp, WRITE_TIMEOUT_MS, false, function () {
+        timedOut = true;
+        if (writable) {
+          var w3 = writable;
+          writable = null;
+          try { Promise.resolve(w3.abort()).catch(function () {}); } catch (ae) {}
+        }
+      });
+      if (copyOk !== true) return false;
+
+      var delOp = Promise.resolve().then(function () {
+        return folderHandle.removeEntry(oldFileName);
+      }).then(
+        function () { return { ok: true }; },
+        function (err) { return { ok: false, err: err }; }
+      );
+      var delRes = await withTimeout(delOp, WRITE_TIMEOUT_MS, { ok: false, timeout: true });
+      if (!delRes || (!delRes.ok && !(delRes.err && delRes.err.name === 'NotFoundError'))) {
+        console.warn('[localFs] 이름변경 복사 후 원본 삭제 실패:', oldFileName, delRes && (delRes.timeout ? 'timeout' : delRes.err));
+      }
       return true;
     } catch (e) {
+      if (writable) {
+        var wErrRef = writable;
+        writable = null;
+        await Promise.resolve(wErrRef.abort()).catch(function () {});
+      }
       console.warn('[localFs] 사진 파일 이름 변경 실패:', oldFileName, '->', newFileName, e);
       return false;
     }
   }
 
-  // 도면 폴더에서 사진 Blob 가져오기
+  // 도면 폴더에서 사진 Blob 가져오기 (도면 접두사 검증으로 타 도면 사진 오매칭 원천 차단)
   async function getPhotoBlob(drawingName, fileName) {
     if (!drawingName || !fileName) return null;
+
+    var fileNameNfc = normalizeName(fileName);
+    var cleanDrawingName = sanitizeDrawingName(drawingName);
+    var drawingPrefix = (cleanDrawingName && cleanDrawingName !== '미지정도면')
+      ? (normalizeName(cleanDrawingName) + '_')
+      : '';
 
     var folderHandle = await getDrawingFolder(drawingName, false);
     if (folderHandle) {
       try {
+        var exactName = fileName;
         var fileHandle = await withTimeout(folderHandle.getFileHandle(fileName, { create: false }), FAST_TIMEOUT_MS, null);
+        if (!fileHandle && fileNameNfc !== fileName) {
+          fileHandle = await withTimeout(folderHandle.getFileHandle(fileNameNfc, { create: false }), FAST_TIMEOUT_MS, null);
+          if (fileHandle) exactName = fileNameNfc;
+        }
         if (fileHandle) {
           var file = await withTimeout(fileHandle.getFile(), FAST_TIMEOUT_MS, null);
           if (file) {
-            file.actualFileName = fileName;
+            file.actualFileName = exactName;
+            file.wasFallbackMatch = false;
             return file;
           }
         }
@@ -973,25 +1266,37 @@
       } catch (scanErr) {}
     }
 
+    // 루트 폴더 폴백 검색은 도면 접두사가 명확히 존재하고 후보 파일이 해당 도면 접두사로 시작할 때만 허용
+    if (!drawingPrefix) return null;
+
     if (!_baseDirHandle) {
       _baseDirHandle = await loadSavedBaseDirHandle();
     }
     if (_baseDirHandle) {
       var rPerm = await queryPermissionSafe(_baseDirHandle, false);
       if (rPerm === 'granted') {
-        try {
-          var rootFileHandle = await withTimeout(_baseDirHandle.getFileHandle(fileName, { create: false }), FAST_TIMEOUT_MS, null);
-          if (rootFileHandle) {
-            var rootFile = await withTimeout(rootFileHandle.getFile(), FAST_TIMEOUT_MS, null);
-            if (rootFile) {
-              rootFile.actualFileName = fileName;
-              return rootFile;
+        var prefixLower = drawingPrefix.toLowerCase();
+        if (fileNameNfc.toLowerCase().indexOf(prefixLower) === 0) {
+          try {
+            var rootExactName = fileName;
+            var rootFileHandle = await withTimeout(_baseDirHandle.getFileHandle(fileName, { create: false }), FAST_TIMEOUT_MS, null);
+            if (!rootFileHandle && fileNameNfc !== fileName) {
+              rootFileHandle = await withTimeout(_baseDirHandle.getFileHandle(fileNameNfc, { create: false }), FAST_TIMEOUT_MS, null);
+              if (rootFileHandle) rootExactName = fileNameNfc;
             }
-          }
-        } catch (e) {}
+            if (rootFileHandle) {
+              var rootFile = await withTimeout(rootFileHandle.getFile(), FAST_TIMEOUT_MS, null);
+              if (rootFile) {
+                rootFile.actualFileName = rootExactName;
+                rootFile.wasFallbackMatch = false;
+                return rootFile;
+              }
+            }
+          } catch (e) {}
+        }
 
         try {
-          var rootFound = await findMatchingPhotoInFolder(_baseDirHandle, fileName);
+          var rootFound = await findMatchingPhotoInFolder(_baseDirHandle, fileName, { requiredPrefix: drawingPrefix });
           if (rootFound) return rootFound;
         } catch (scanErr2) {}
       }
@@ -1000,16 +1305,29 @@
     return null;
   }
 
-  // 도면 폴더에서 사진 파일 삭제
+  // 도면 폴더에서 사진 파일 삭제 (쓰기 권한 요청 + 타임아웃/오류 정확 반환, NotFoundError만 true)
   async function deletePhotoFile(drawingName, fileName) {
-    var folderHandle = await getDrawingFolder(drawingName, false);
+    if (!drawingName || !fileName) return false;
+    var folderHandle = await getDrawingFolder(drawingName, true);
     if (!folderHandle) return false;
-    try {
-      await withTimeout(folderHandle.removeEntry(fileName), WRITE_TIMEOUT_MS, null);
+
+    var removeOp = Promise.resolve().then(function () {
+      return folderHandle.removeEntry(fileName);
+    }).then(
+      function () { return { ok: true }; },
+      function (err) { return { ok: false, err: err }; }
+    );
+    var res = await withTimeout(removeOp, WRITE_TIMEOUT_MS, { ok: false, timeout: true });
+    if (res && res.ok) return true;
+    if (res && res.err && res.err.name === 'NotFoundError') {
       return true;
-    } catch (err) {
-      return false;
     }
+    if (res && res.timeout) {
+      console.warn('[localFs] 사진 파일 삭제 타임아웃:', fileName);
+    } else if (res && res.err) {
+      console.warn('[localFs] 사진 파일 삭제 실패:', fileName, res.err);
+    }
+    return false;
   }
 
   // 도면 폴더 전체(사진 및 메타데이터 일괄) 삭제
@@ -1068,6 +1386,7 @@
     savePhotoFile: savePhotoFile,
     saveMetadataFile: saveMetadataFile,
     loadMetadataFile: loadMetadataFile,
+    loadMetadataFileWithStatus: loadMetadataFileWithStatus,
     getPhotoBlob: getPhotoBlob,
     deletePhotoFile: deletePhotoFile,
     renamePhotoFile: renamePhotoFile,
@@ -1088,7 +1407,7 @@
     }
   };
 
-  // 앱 시작 시 백그라운드에서 저장 핸들 사전 워밍업 (죽은 핸들이면 1.2초 내 선제 청소)
+  // 앱 시작 시 백그라운드에서 저장 핸들 사전 워밍업 (지연 시 핸들 유지, 명시적 손상 시에만 정리)
   if (isSupported()) {
     loadSavedBaseDirHandle().then(function (h) {
       if (h) {

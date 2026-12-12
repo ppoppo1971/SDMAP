@@ -1,6 +1,6 @@
 {
-  "name": "도로대장 도로조사",
-  "short_name": "도로조사",
+  "name": "도로대장 도로조사 V06",
+  "short_name": "도로조사 V06",
   "description": "도로대장 시설물 현장 조사 및 관리 웹 애플리케이션",
   "start_url": "./index.html",
   "scope": "./",

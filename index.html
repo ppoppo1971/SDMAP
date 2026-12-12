@@ -11,14 +11,14 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="도로조사">
+  <meta name="apple-mobile-web-app-title" content="도로조사 V06">
   <meta name="theme-color" content="#2563eb">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
   <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
   <link rel="icon" type="image/png" href="favicon.png">
-  <title>도로조사 - 도로대장 현장조사</title>
+  <title>도로조사 V06 - 도로대장 현장조사</title>
   <style>
     /* 구글 지도 하단 UI (단축키, 로고, 저작권, 약관 등) 강제 숨김 */
     .gmnoprint, .gm-style-cc { display: none !important; }
@@ -797,6 +797,169 @@
     .fc-focus-ring.active {
       opacity: 1; transform: translate(-50%, -50%) scale(1);
     }
+
+    /* 오프라인 상태 슬림 배너 및 오프라인 부팅 안내 카드 */
+    .offline-status-banner {
+      display: none;
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 900;
+      background: rgba(255, 248, 225, 0.96);
+      color: #5d4037;
+      border-top: 1px solid #ffe082;
+      padding: 4px 12px calc(4px + env(safe-area-inset-bottom, 0px));
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.35;
+      text-align: center;
+      box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08);
+      pointer-events: none;
+    }
+    .offline-boot-notice {
+      display: none;
+      margin: 12px 15px 0;
+      background: #ffffff;
+      border: 1px solid #ffe082;
+      border-left: 4px solid #f59e0b;
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+    }
+    .offline-boot-notice-msg {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #5d4037;
+      margin-bottom: 12px;
+      word-break: keep-all;
+    }
+    .offline-boot-notice-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    /* 다크 배경 시설물 직접 선택 모달 */
+    #facility-select-modal {
+      background: rgba(0, 0, 0, 0.65);
+    }
+    .facility-picker-content {
+      background: #1c1c1e;
+      color: #f4f4f5;
+      border: 1px solid #333;
+      border-radius: 14px;
+      width: 90%;
+      max-width: 360px;
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 0;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .facility-picker-header {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 13px 16px;
+      background: #1c1c1e;
+      border-bottom: 1px solid #333;
+      margin-bottom: 0;
+    }
+    .facility-picker-header h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      color: #f4f4f5;
+    }
+    .facility-picker-header .close-btn {
+      font-size: 24px;
+      color: #a1a1aa;
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px 6px;
+    }
+    .facility-picker-header .close-btn:active {
+      color: #ffffff;
+    }
+    .facility-picker-target-badge {
+      display: none;
+      padding: 8px 16px;
+      background: #2c1618;
+      border-bottom: 1px solid #4c1d24;
+      color: #fca5a5;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.35;
+      word-break: break-all;
+    }
+    .facility-picker-list {
+      max-height: 70vh;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      padding: 4px 0 8px;
+    }
+    .facility-picker-group-label {
+      padding: 10px 16px 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #a1a1aa;
+      letter-spacing: 0.02em;
+      background: #1c1c1e;
+      border-bottom: 1px solid #27272a;
+    }
+    .facility-picker-group-label.recent {
+      color: #fbbf24;
+    }
+    .facility-picker-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 16px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid #27272a;
+      color: #f4f4f5;
+      font-size: 15px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      touch-action: pan-y;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: background 0.12s ease;
+    }
+    .facility-picker-item:hover {
+      background: #27272a;
+    }
+    .facility-picker-item:active {
+      background: #3f3f46;
+    }
+    .facility-picker-item-name {
+      flex: 1;
+      min-width: 0;
+      word-break: keep-all;
+    }
+    .facility-picker-item-prefix {
+      font-size: 12px;
+      color: #a1a1aa;
+      font-weight: 400;
+      flex-shrink: 0;
+    }
+    .facility-picker-empty {
+      padding: 24px 16px;
+      text-align: center;
+      font-size: 13px;
+      color: #a1a1aa;
+    }
   </style>
 </head>
 <body>
@@ -812,6 +975,14 @@
         <label for="excel-config-input" class="btn" id="excel-config-btn">📋 조사항목 엑셀 불러오기</label>
         <input type="file" id="excel-config-input" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel.sheet.macroEnabled.12" style="display:none">
       </div>
+      <!-- 오프라인 부팅 안내 카드 (Google Maps SDK 로드 실패 시 표시) -->
+      <div id="offline-boot-notice" class="offline-boot-notice" style="display:none;">
+        <div class="offline-boot-notice-msg">인터넷 연결이 없어 지도를 불러올 수 없습니다. 인터넷이 연결된 곳에서 다시 시도하거나, 저장된 현장 자료를 ZIP으로 백업할 수 있습니다.</div>
+        <div class="offline-boot-notice-actions">
+          <button type="button" class="btn" id="offline-retry-btn">다시 연결 시도</button>
+          <button type="button" class="btn btn-secondary" id="offline-zip-backup-btn">기존 작업 ZIP 백업</button>
+        </div>
+      </div>
       <div id="file-list" class="file-list">
         <p class="info-text">로컬 DXF 파일을 선택하세요.</p>
       </div>
@@ -824,6 +995,9 @@
       </div>
     </div>
   </div>
+
+  <!-- 오프라인 상태 안내 배너 (오프라인 전환 시 자동 표시) -->
+  <div id="offline-status-banner" class="offline-status-banner" style="display:none;">오프라인 모드: 현장 촬영 및 로컬 저장은 정상 작동합니다. 앱을 완전히 종료하지 마세요.</div>
 
   <!-- 마커 위치 재지정 안내 배너 -->
   <div id="relocation-banner" style="display:none; position:fixed; top:calc(14px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%); z-index:9000; background:linear-gradient(135deg, #1e1b4b, #312e81); color:#fff; padding:10px 18px; border-radius:30px; box-shadow:0 6px 20px rgba(0,0,0,0.35); font-size:13px; font-weight:bold; align-items:center; gap:12px; border:1px solid #818cf8;">
@@ -1099,33 +1273,15 @@
     </div>
   </div>
 
-  <!-- 미감지 시설물 선택 및 일반사진 모달 (방안 1) -->
+  <!-- 시설물 직접 선택 모달 (다크 리스트 피커) -->
   <div class="modal" id="facility-select-modal">
-    <div class="modal-content" style="max-width:300px; padding:14px;">
-      <div class="modal-header" style="margin-bottom:8px;">
-        <h3 style="font-size:13px; margin:0;">📷 사진 촬영 & 미감지 시설물</h3>
-        <span class="close-btn" id="facility-select-close" style="font-size:20px;">&times;</span>
+    <div class="modal-content facility-picker-content">
+      <div class="modal-header facility-picker-header">
+        <h3>시설물 선택</h3>
+        <span class="close-btn" id="facility-select-close">&times;</span>
       </div>
-      <div class="info-box" style="margin-bottom:10px; font-size:10.5px; line-height:1.35; padding:8px;">
-        도면에 감지 레이어가 없는 시설물은 아래에서 직접 선택하여 조사창으로 진행할 수 있습니다.
-      </div>
-      <div class="form-group" style="margin-bottom:10px;">
-        <label for="facility-select-dropdown" style="font-size:11px; font-weight:bold; color:#333;">시설물 선택 (도면 미감지 시):</label>
-        <select id="facility-select-dropdown" style="padding:6px 8px; border:1.5px solid #007AFF; border-radius:6px; font-size:11px; font-weight:500; background:#fff; width:100%; box-sizing:border-box;">
-          <option value="">선택 안 함 (기본 일반사진)</option>
-        </select>
-      </div>
-      <div id="facility-select-actions" style="display:flex; flex-direction:column; gap:6px;">
-        <button type="button" class="btn" id="btn-proceed-facility-camera" style="background:#007AFF; color:#fff; padding:8px 10px; font-size:11px; font-weight:bold; border-radius:6px; border:none; cursor:pointer;">
-          📷 선택 시설물 사진촬영 조사
-        </button>
-        <button type="button" class="btn" id="btn-proceed-facility-textonly" style="background:#5856D6; color:#fff; padding:8px 10px; font-size:11px; font-weight:bold; border-radius:6px; border:none; cursor:pointer;">
-          📝 선택 시설물 글자만 등록 (사진 없음)
-        </button>
-        <button type="button" class="btn btn-secondary" id="btn-proceed-general-photo" style="background:#f2f2f7; color:#333; border:1px solid #ccc; padding:8px 10px; font-size:11px; font-weight:bold; border-radius:6px; cursor:pointer;">
-          📷 기본 일반사진 촬영 (선택 안 함)
-        </button>
-      </div>
+      <div id="facility-select-target-badge" class="facility-picker-target-badge"></div>
+      <div id="facility-select-list" class="facility-picker-list"></div>
     </div>
   </div>
 
@@ -1345,9 +1501,39 @@
     (function() {
       var key = window.DMAP_CONFIG && window.DMAP_CONFIG.GMAPS_API_KEY;
       if (!key) { console.error('DMAP_CONFIG.GMAPS_API_KEY 없음'); return; }
+      var mapsErrorTriggered = false;
+      var mapsLoadTimer = null;
+      function triggerMapsLoadError(reason) {
+        if (mapsErrorTriggered) return;
+        if (window.google && window.google.maps) return;
+        mapsErrorTriggered = true;
+        if (mapsLoadTimer) {
+          clearTimeout(mapsLoadTimer);
+          mapsLoadTimer = null;
+        }
+        console.warn('[Maps] Google Maps SDK 로드 실패:', reason);
+        if (typeof window.handleMapsLoadError === 'function') {
+          window.handleMapsLoadError();
+        }
+      }
       var s = document.createElement('script');
-      s.src = 'https://maps.googleapis.com/maps/api/js?key=' + key + '&libraries=geometry&callback=initMap&loading=async';
-      s.async = true; s.defer = true;
+      s.src = 'https://maps.googleapis.com/maps/api/js?key=' + key + '&callback=initMap&loading=async';
+      s.async = true;
+      s.defer = true;
+      s.onload = function() {
+        if (window.google && window.google.maps && mapsLoadTimer) {
+          clearTimeout(mapsLoadTimer);
+          mapsLoadTimer = null;
+        }
+      };
+      s.onerror = function() {
+        triggerMapsLoadError('script onerror');
+      };
+      mapsLoadTimer = setTimeout(function() {
+        if (!(window.google && window.google.maps)) {
+          triggerMapsLoadError('timeout (12s)');
+        }
+      }, 12000);
       document.head.appendChild(s);
     })();
   </script>

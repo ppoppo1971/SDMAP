@@ -31,10 +31,94 @@ var textOverlay = null;
 var pendingAddPosition = null; // { x, y } DXF 좌표 (롱프레스 시)
 var lastLongPressEndTime = 0;
 var contextMenuEl = null;
-var showPhotoNumberToggle = typeof localStorage !== 'undefined' ? (localStorage.getItem('dmap:showPhotoNumber') !== 'false') : true; // 기본값 참(보이기)
-var showSpecTextToggle = typeof localStorage !== 'undefined' ? (localStorage.getItem('dmap:showSpecText') !== 'false') : true; // 기본값 참(표시)
+function safeGetStorage(key, fallback) {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    var val = localStorage.getItem(key);
+    return val !== null ? val : fallback;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function safeSetStorage(key, val) {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.setItem(key, String(val));
+    return true;
+  } catch (e) {
+    console.warn('[localStorage] 쓰기 실패:', key, e);
+    return false;
+  }
+}
+
+function safeRemoveStorage(key) {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.removeItem(key);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 백그라운드 저장 진행 카운터 및 페이지 이탈 방지 가드
+var _pendingSaveCount = 0;
+function beginPendingSave() {
+  _pendingSaveCount++;
+}
+function endPendingSave() {
+  if (_pendingSaveCount > 0) _pendingSaveCount--;
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', function (e) {
+    if (_pendingSaveCount > 0) {
+      var msg = '데이터를 저장하는 중입니다. 잠시 후 페이지를 닫아 주세요.';
+      e.preventDefault();
+      e.returnValue = msg;
+      return msg;
+    }
+  });
+}
+
+// 텍스트 LatLng 캐시용 WeakMap (원본 texts 객체 오염 및 IndexedDB DataCloneError 원천 차단)
+var _textLatLngCache = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+
+// IndexedDB 저장 전용 텍스트 스냅샷 정제 (언더스코어 내부키·함수·비직렬화 객체 제거)
+function sanitizeTextsForStorage(list) {
+  if (!Array.isArray(list)) return [];
+  var result = [];
+  for (var i = 0; i < list.length; i++) {
+    var t = list[i];
+    if (!t || typeof t !== 'object') continue;
+    var clean = {};
+    var keys = Object.keys(t);
+    for (var k = 0; k < keys.length; k++) {
+      var key = keys[k];
+      if (key.charAt(0) === '_') continue;
+      var val = t[key];
+      if (typeof val === 'function') continue;
+      if (val && typeof val === 'object') {
+        if (Array.isArray(val)) {
+          clean[key] = val.slice();
+        } else {
+          try {
+            clean[key] = JSON.parse(JSON.stringify(val));
+          } catch (e) {}
+        }
+      } else {
+        clean[key] = val;
+      }
+    }
+    result.push(clean);
+  }
+  return result;
+}
+
+var showPhotoNumberToggle = safeGetStorage('dmap:showPhotoNumber', 'true') !== 'false'; // 기본값 참(보이기)
+var showSpecTextToggle = safeGetStorage('dmap:showSpecText', 'true') !== 'false'; // 기본값 참(표시)
 window.isPMode = false; // P 모드 토글 변수 (true 시 레이어 감지 무시)
-var currentCrs = typeof localStorage !== 'undefined' ? (localStorage.getItem('dmap:crs') || 'EPSG:5186') : 'EPSG:5186';
+var currentCrs = safeGetStorage('dmap:crs', 'EPSG:5186') || 'EPSG:5186';
 var longPressTimer = null;
 var longPressDuration = 400;
 var pendingLoadFile = null; // 좌표계 선택 완료 시 로드할 단일 DXF 파일
@@ -849,7 +933,7 @@ var menuOverlay = null;
 var mapTypeSelector = null;
 var editingPhotoId = null;
 var editingTextId = null;
-var imageSizeSetting = typeof localStorage !== 'undefined' ? (localStorage.getItem('dmap:imageSize') || '2MB') : '2MB';
+var imageSizeSetting = safeGetStorage('dmap:imageSize', '2MB') || '2MB';
 // var exportInfo = null; // [0923_01] 내보내기 제거됨 - 내부저장소 직접 저장 전환
 var mapBindingsDone = false; // ensureMap에서 map 의존 바인딩 1회만 수행
 /** DXF에 참조된 이미지: { id, x, y, fileName, file?: File }. 파란원으로 표시, 클릭 시 뷰어. 내보내기에는 미포함. */
@@ -870,6 +954,109 @@ var imageViewerPhotos = []; // [{ blob, fileName }] 현재 뷰어에 표시할 �
 var imageViewerIndex = 0; // 현재 표시 중인 인덱스
 var imageViewerObjectUrl = null; // 현재 뷰어에 표시 중인 object URL
 
+// 오프라인 / 온라인 상태 배너 동기화 및 리스너 등록
+var _wasOfflineBannerShown = false;
+function updateOfflineStatusBanner() {
+  var banner = document.getElementById('offline-status-banner');
+  var isOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (banner) {
+    banner.style.display = isOffline ? 'block' : 'none';
+  }
+  if (isOffline) {
+    _wasOfflineBannerShown = true;
+  } else if (_wasOfflineBannerShown) {
+    _wasOfflineBannerShown = false;
+    if (typeof showToast === 'function') {
+      showToast('🌐 인터넷 연결이 복구되었습니다.');
+    }
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', updateOfflineStatusBanner);
+  window.addEventListener('offline', updateOfflineStatusBanner);
+  document.addEventListener('DOMContentLoaded', updateOfflineStatusBanner);
+
+  // 오프라인 상태에서 Google Maps SDK 로드 실패 시 복구/백업 안내 및 기존 작업 ZIP 백업 지원
+  window.handleMapsLoadError = function () {
+    fileListScreen = fileListScreen || document.getElementById('file-list-screen');
+    loadingEl = loadingEl || document.getElementById('loading');
+    if (typeof showLoading === 'function') showLoading(false);
+    updateOfflineStatusBanner();
+
+    var notice = document.getElementById('offline-boot-notice');
+    if (notice) {
+      notice.style.display = 'block';
+      notice.classList.remove('hidden');
+    }
+
+    var retryBtn = document.getElementById('offline-retry-btn');
+    if (retryBtn && !retryBtn._offlineBound) {
+      retryBtn._offlineBound = true;
+      retryBtn.addEventListener('click', function () {
+        window.location.reload();
+      });
+    }
+
+    var initPromise = (window.localStore && typeof window.localStore.init === 'function')
+      ? window.localStore.init().catch(function () {})
+      : Promise.resolve();
+
+    var zipBtn = document.getElementById('offline-zip-backup-btn');
+    if (zipBtn && !zipBtn._offlineBound) {
+      zipBtn._offlineBound = true;
+      zipBtn.addEventListener('click', async function () {
+        if (zipBtn.disabled) return;
+        zipBtn.disabled = true;
+        try {
+          await initPromise;
+          if (!window.localStore) {
+            alert('로컬 저장소 모듈을 초기화할 수 없습니다.');
+            return;
+          }
+          var lastDxf = safeGetStorage('dmap:lastDxfFile', '');
+          if (!lastDxf && typeof window.localStore.listProjects === 'function') {
+            try {
+              var projList = await window.localStore.listProjects();
+              if (Array.isArray(projList) && projList.length > 0 && projList[0] && projList[0].dxfFile) {
+                lastDxf = projList[0].dxfFile;
+              }
+            } catch (e) {}
+          }
+          if (!lastDxf) {
+            alert('백업할 최근 작업 도면 기록을 찾을 수 없습니다.');
+            return;
+          }
+          var res = await Promise.all([
+            window.localStore.loadProject(lastDxf),
+            window.localStore.loadPhotos(lastDxf)
+          ]);
+          var proj = res[0] || {};
+          var loadedPhotos = res[1] || [];
+          dxfFileName = dxfFileFullName = lastDxf;
+          texts = Array.isArray(proj.texts) ? proj.texts : [];
+          photos = Array.isArray(loadedPhotos) ? loadedPhotos : [];
+          manualGrayGroups = {};
+          (Array.isArray(proj.manualGrayGroups) ? proj.manualGrayGroups : []).forEach(function (gk) {
+            if (gk) manualGrayGroups[String(gk)] = true;
+          });
+          manualGrayCategories = {};
+          (Array.isArray(proj.manualGrayCategories) ? proj.manualGrayCategories : []).forEach(function (cn) {
+            if (cn) manualGrayCategories[String(cn)] = true;
+          });
+          syncGlobalCollections();
+          await exportCurrentProjectZip();
+        } catch (err) {
+          console.error('[handleMapsLoadError] 오프라인 ZIP 백업 오류:', err);
+          alert('오프라인 ZIP 백업 중 오류가 발생했습니다: ' + (err && err.message ? err.message : err));
+        } finally {
+          zipBtn.disabled = false;
+        }
+      });
+    }
+  };
+}
+
 /**
  * Google Maps API 로드 후 콜백. 지도는 생성하지 않고 DOM/UI만 준비 (지도는 뷰어 표시 시 ensureMap에서 생성).
  */
@@ -884,6 +1071,10 @@ function initMap() {
   menuOverlay = document.getElementById('menu-overlay');
   mapTypeSelector = document.getElementById('map-type-selector');
   contextMenuEl = document.getElementById('context-menu');
+
+  var offlineNotice = document.getElementById('offline-boot-notice');
+  if (offlineNotice) offlineNotice.style.display = 'none';
+  updateOfflineStatusBanner();
 
   var crsEl = document.getElementById('menu-map-type-crs');
   if (crsEl) {
@@ -988,6 +1179,27 @@ function ensureMap() {
   });
   map.mapTypes.set('브이월드일반', vworldRoadmapType);
   map.mapTypes.set('브이월드영상', vworldSatelliteType);
+
+  // 온라인 초기 실행 시 구글맵 지연 서브모듈(Marker/Polyline/Polygon) 사전 예열 -> 오프라인 음영지역 진입 후에도 정상 작동
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    try {
+      var _warmPos = { lat: lat0, lng: lng0 };
+      if (google.maps.Marker) {
+        var _warmMarker = new google.maps.Marker({ position: _warmPos, map: null });
+        _warmMarker.setMap(null);
+      }
+      if (google.maps.Polyline) {
+        var _warmLine = new google.maps.Polyline({ path: [_warmPos], map: null });
+        _warmLine.setMap(null);
+      }
+      if (google.maps.Polygon) {
+        var _warmPoly = new google.maps.Polygon({ paths: [[_warmPos]], map: null });
+        _warmPoly.setMap(null);
+      }
+    } catch (warmErr) {
+      console.warn('[ensureMap] 오프라인 대비 서브모듈 예열 건너뜀:', warmErr);
+    }
+  }
 
   bindMapLongPress();
   bindContextMenu();
@@ -1115,7 +1327,7 @@ function bindUI() {
   });
   document.getElementById('menu-toggle-photo-number').addEventListener('click', function () {
     showPhotoNumberToggle = !showPhotoNumberToggle;
-    if (typeof localStorage !== 'undefined') localStorage.setItem('dmap:showPhotoNumber', showPhotoNumberToggle);
+    safeSetStorage('dmap:showPhotoNumber', showPhotoNumberToggle);
     updateToggleStatuses();
     drawTextMarkers();
     showToast('번호보기: ' + (showPhotoNumberToggle ? '켜짐' : '꺼짐'));
@@ -1123,7 +1335,7 @@ function bindUI() {
 
   document.getElementById('menu-toggle-spec-text').addEventListener('click', function () {
     showSpecTextToggle = !showSpecTextToggle;
-    if (typeof localStorage !== 'undefined') localStorage.setItem('dmap:showSpecText', showSpecTextToggle);
+    safeSetStorage('dmap:showSpecText', showSpecTextToggle);
     updateToggleStatuses();
     drawTextMarkers();
     showToast('제원보기: ' + (showSpecTextToggle ? '켜짐' : '꺼짐'));
@@ -1133,9 +1345,7 @@ function bindUI() {
   if (menuToggleSurveyedGray) {
     menuToggleSurveyedGray.addEventListener('click', function () {
       surveyedGrayVisible = !surveyedGrayVisible;
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('dmap:surveyedGray', surveyedGrayVisible);
-      }
+      safeSetStorage('dmap:surveyedGray', surveyedGrayVisible);
       var grayCb = document.getElementById('obj-vis-surveyed-gray');
       if (grayCb) grayCb.checked = surveyedGrayVisible;
       updateToggleStatuses();
@@ -1229,9 +1439,7 @@ function bindUI() {
     dxfImageMarkersVisible = objVisBlue ? objVisBlue.checked : true;
     dxfTextVisible = objVisText ? objVisText.checked : true;
     surveyedGrayVisible = objVisSurveyedGray ? objVisSurveyedGray.checked : true;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('dmap:surveyedGray', surveyedGrayVisible);
-    }
+    safeSetStorage('dmap:surveyedGray', surveyedGrayVisible);
 
     var otherChanged = (prevRed !== photoMarkersVisible) || (prevBlue !== dxfImageMarkersVisible) || (prevText !== dxfTextVisible);
     if (prevGray !== surveyedGrayVisible) {
@@ -1298,10 +1506,18 @@ function bindUI() {
             google.maps.event.removeListener(currentLocationClickListener);
             currentLocationClickListener = null;
           }
+          var gpsSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">' +
+            '<circle cx="14" cy="14" r="12" fill="rgba(26,115,232,0.22)"/>' +
+            '<circle cx="14" cy="14" r="7" fill="#1A73E8" stroke="#FFFFFF" stroke-width="2.5"/></svg>';
           currentLocationMarker = new google.maps.Marker({
             map: map,
             position: { lat: lat, lng: lng },
-            title: '현재 위치'
+            title: '현재 위치',
+            icon: {
+              url: 'data:image/svg+xml,' + encodeURIComponent(gpsSvg),
+              scaledSize: new google.maps.Size(28, 28),
+              anchor: new google.maps.Point(14, 14)
+            }
           });
           map.panTo({ lat: lat, lng: lng });
           currentLocationClickListener = map.addListener('click', function () {
@@ -1315,10 +1531,19 @@ function bindUI() {
             }
           });
         },
-        function () {
-          alert('위치를 가져올 수 없습니다. 위치 권한을 허용했는지 확인하세요.');
+        function (err) {
+          var code = err && err.code;
+          if (code === 1) {
+            alert('위치 권한이 거부되었습니다. 브라우저 설정에서 이 사이트의 위치 권한을 허용해 주세요.');
+          } else if (code === 2) {
+            alert('현재 위치 신호를 찾을 수 없습니다. 실내·산간 등 음영지역에서는 신호가 약할 수 있으니 잠시 후 다시 시도해 주세요.');
+          } else if (code === 3) {
+            alert('GPS 수신 시간이 초과되었습니다. 오프라인·음영지역에서는 위성 수신에 시간이 더 걸릴 수 있으니 탁 트인 곳에서 다시 시도해 주세요.');
+          } else {
+            alert('위치를 가져올 수 없습니다. 기기의 GPS(위치) 설정과 권한을 확인하세요.');
+          }
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 }
       );
     });
   }
@@ -1478,10 +1703,8 @@ function bindStorageSetupModal() {
           closeStorageSetupModal();
           updateFileNameDisplay();
           updateStorageFolderMenuLabel();
-          if (dxfFileFullName && (!photos || photos.length === 0)) {
-            loadMetadataAndDisplay(dxfFileFullName);
-          } else if (dxfFileFullName) {
-            saveMetadataToLocalFs();
+          if (dxfFileFullName) {
+            reconcileWithLocalFsAfterConnect(dxfFileFullName);
           }
           showToast('📁 [' + (window.localFs.getBaseDirName() || '작업폴더') + ' > ' + drawingNameClean + '] 폴더가 연결되었습니다.');
         } else {
@@ -1504,10 +1727,8 @@ function bindStorageSetupModal() {
           closeStorageSetupModal();
           updateFileNameDisplay();
           updateStorageFolderMenuLabel();
-          if (dxfFileFullName && (!photos || photos.length === 0)) {
-            loadMetadataAndDisplay(dxfFileFullName);
-          } else if (dxfFileFullName) {
-            saveMetadataToLocalFs();
+          if (dxfFileFullName) {
+            reconcileWithLocalFsAfterConnect(dxfFileFullName);
           }
           showToast('📁 저장 폴더 설정 완료: ' + handle.name + ' > ' + drawingNameClean);
         }
@@ -1674,25 +1895,365 @@ function resolvePhotoNumber(p) {
   }
   var fn = p.fileName || (p.subPhotos && p.subPhotos[0] && p.subPhotos[0].fileName) || '';
   if (fn) {
-    var m = String(fn).match(/_photo_([^_.]+)(?:_\d+)?_\d{8,14}\.[^.]+$/i);
+    var fnStr = String(fn);
+    var m = fnStr.match(/_photo_(.+?)_sub\d+_\d{8,14}\.[^.]+$/i)
+      || fnStr.match(/_photo_(.+?)_\d{13,14}\.[^.]+$/i)
+      || fnStr.match(/_photo_([^_.]+)(?:_\d{1,4})?_\d{8,14}\.[^.]+$/i);
     if (m && m[1]) return String(m[1]).trim();
   }
   return '';
 }
 
-// 도면별 메타데이터를 내부저장소에 저장하는 함수
-function saveMetadataToLocalFs() {
-  if (!window.localFs || !window.localFs.isSupported() || !window.localFs.hasBaseDir()) return;
-  if (!dxfFileFullName) return;
+// _metadata.json의 평탄화 사진 배열을 주 사진 + subPhotos 구조로 복원
+function reconstructPhotosFromFsMeta(rawPhotos) {
+  var primaryMap = {};
+  var orphanSubs = [];
+  (rawPhotos || []).forEach(function (rawP) {
+    if (!rawP) return;
+    var item = Object.assign({}, rawP);
+    var isSub = item.isSubPhoto === true || (item.id && String(item.id).indexOf('_sub_') !== -1);
+    if (isSub) {
+      orphanSubs.push(item);
+    } else {
+      primaryMap[item.id] = item;
+      if (!Array.isArray(item.subPhotos)) {
+        item.subPhotos = [];
+      } else {
+        item.subPhotos = item.subPhotos.map(function (sp, idx) {
+          return { subIndex: sp.subIndex !== undefined ? sp.subIndex : idx, fileName: sp.fileName || '', savedToFs: true, _savedToFs: true };
+        });
+      }
+      if (item.subPhotos.length === 0 && Array.isArray(item.subPhotoFiles) && item.subPhotoFiles.length > 0) {
+        item.subPhotos = item.subPhotoFiles.map(function (fn, sIdx) {
+          return { subIndex: sIdx, fileName: fn, savedToFs: true, _savedToFs: true };
+        });
+      } else if (item.subPhotos.length === 0 && item.fileName) {
+        item.subPhotos = [{ subIndex: 0, fileName: item.fileName, savedToFs: true, _savedToFs: true }];
+      }
+      item.savedToFs = true;
+      item._savedToFs = true;
+    }
+  });
+
+  orphanSubs.forEach(function (subP) {
+    var parentId = subP.parentPhotoId;
+    if (!parentId && subP.id) {
+      var idx = String(subP.id).indexOf('_sub_');
+      if (idx !== -1) parentId = String(subP.id).substring(0, idx);
+    }
+    if (parentId && primaryMap[parentId]) {
+      var parent = primaryMap[parentId];
+      if (!Array.isArray(parent.subPhotos)) parent.subPhotos = [];
+      var exists = parent.subPhotos.some(function (sp) {
+        return sp.fileName === subP.fileName;
+      });
+      if (!exists) {
+        parent.subPhotos.push({
+          subIndex: parent.subPhotos.length,
+          fileName: subP.fileName || '',
+          savedToFs: true,
+          _savedToFs: true
+        });
+      }
+    }
+  });
+
+  var restoredList = [];
+  for (var rk in primaryMap) {
+    if (Object.prototype.hasOwnProperty.call(primaryMap, rk)) {
+      restoredList.push(primaryMap[rk]);
+    }
+  }
+  return restoredList;
+}
+
+// 대량 사진 IndexedDB 복원 시 동시 트랜잭션 폭주 방지를 위한 소규모 청크 순차 저장
+async function savePhotosInBatches(dxfFile, list, batchSize) {
+  if (!window.localStore || typeof window.localStore.savePhoto !== 'function') return;
+  if (!Array.isArray(list) || list.length === 0) return;
+  var size = batchSize && batchSize > 0 ? batchSize : 5;
+  for (var i = 0; i < list.length; i += size) {
+    var chunk = list.slice(i, i + size);
+    await Promise.all(chunk.map(function (item) {
+      return window.localStore.savePhoto(dxfFile, item).catch(function (err) {
+        console.warn('[savePhotosInBatches] 사진 복원 저장 실패:', item && item.id, err);
+      });
+    }));
+  }
+}
+
+// 로컬 파일시스템 메타데이터를 상태 구분(ok/not_found/timeout/error)과 함께 안전 조회
+async function loadFsMetadataWithStatusSafe(drawing) {
+  if (!window.localFs || !window.localFs.isSupported() || !window.localFs.hasBaseDir()) {
+    return { status: 'error', data: null };
+  }
+  try {
+    if (typeof window.localFs.loadMetadataFileWithStatus === 'function') {
+      var res = await Promise.race([
+        window.localFs.loadMetadataFileWithStatus(drawing),
+        new Promise(function (resolve) { setTimeout(function () { resolve({ status: 'timeout', data: null }); }, 6500); })
+      ]);
+      if (res && typeof res === 'object' && res.status) return res;
+      return { status: 'error', data: null };
+    }
+    var legacy = await Promise.race([
+      window.localFs.loadMetadataFile(drawing),
+      new Promise(function (resolve) { setTimeout(function () { resolve('__timeout__'); }, 6500); })
+    ]);
+    if (legacy === '__timeout__') return { status: 'timeout', data: null };
+    return legacy ? { status: 'ok', data: legacy } : { status: 'not_found', data: null };
+  } catch (e) {
+    console.warn('[loadFsMetadataWithStatusSafe] 메타데이터 읽기 예외:', e);
+    return { status: 'error', data: null };
+  }
+}
+
+// 폴더 재연결/선택 직후 기존 _metadata.json을 맹목적으로 덮어쓰지 않고 안전 병합 후 동기화
+async function reconcileWithLocalFsAfterConnect(targetDrawing) {
+  var drawing = targetDrawing || dxfFileFullName;
+  if (!drawing) return;
+
+  var metaRes = await loadFsMetadataWithStatusSafe(drawing);
+  if (dxfFileFullName !== drawing) return;
+
+  if (metaRes.status === 'timeout' || metaRes.status === 'error') {
+    console.warn('[reconcileWithLocalFsAfterConnect] 메타데이터 읽기 실패/지연(' + metaRes.status + ')으로 덮어쓰기 차단');
+    if (!photos || photos.length === 0) {
+      await loadMetadataAndDisplay(drawing);
+    }
+    if (typeof showToast === 'function') {
+      showToast('⚠️ 기존 메타데이터 파일 확인이 지연되어 기존 파일을 보호했습니다. 잠시 후 폴더 상태를 확인해 주세요.');
+    }
+    return;
+  }
+
+  if (!photos || photos.length === 0) {
+    await loadMetadataAndDisplay(drawing);
+    if (dxfFileFullName !== drawing) return;
+    // 디스크에 사진이 있었는데 재로드 후 비어 있다면 덮어쓰기 절대 금지
+    var diskHadPhotos = !!(metaRes.status === 'ok' && metaRes.data && Array.isArray(metaRes.data.photos) && metaRes.data.photos.length > 0);
+    if (diskHadPhotos && (!photos || photos.length === 0)) {
+      console.warn('[reconcileWithLocalFsAfterConnect] 디스크 사진 복원 누락 감지로 _metadata.json 덮어쓰기 차단');
+      if (typeof showToast === 'function') {
+        showToast('⚠️ 기존 조사 데이터를 완전히 불러오지 못해 메타데이터 덮어쓰기를 중단했습니다.');
+      }
+      return;
+    }
+    if ((metaRes.status === 'not_found' || metaRes.status === 'ok') &&
+        ((photos && photos.length > 0) || (texts && texts.length > 0) || Object.keys(manualGrayGroups || {}).length > 0 || Object.keys(manualGrayCategories || {}).length > 0)) {
+      saveMetadataToLocalFs(captureMetadataSnapshot(drawing));
+    }
+    return;
+  }
+
+  // 새 빈 폴더(기존 _metadata.json 없음)라면 현재 메모리 상태를 안전하게 기록
+  if (metaRes.status === 'not_found' || !metaRes.data) {
+    saveMetadataToLocalFs(captureMetadataSnapshot(drawing));
+    return;
+  }
+
+  var fsMeta = metaRes.data;
+
+  var changedTexts = false;
+  var changedPhotos = false;
+  var changedGray = false;
+
+  // 1) 회색 지정 상태 합집합 병합
+  if (Array.isArray(fsMeta.manualGrayGroups)) {
+    fsMeta.manualGrayGroups.forEach(function (gk) {
+      if (gk && !manualGrayGroups[String(gk)]) {
+        manualGrayGroups[String(gk)] = true;
+        changedGray = true;
+      }
+    });
+  }
+  if (Array.isArray(fsMeta.manualGrayCategories)) {
+    fsMeta.manualGrayCategories.forEach(function (cn) {
+      if (cn && !manualGrayCategories[String(cn)]) {
+        manualGrayCategories[String(cn)] = true;
+        changedGray = true;
+      }
+    });
+  }
+
+  // 2) _metadata.json의 사진 중 메모리에 누락된 항목 복원 및 기존 항목 누락 필드 보완
+  var restoredPhotosToSave = [];
+  if (Array.isArray(fsMeta.photos) && fsMeta.photos.length > 0) {
+    var restoredList = reconstructPhotosFromFsMeta(fsMeta.photos);
+    var memPhotoMap = {};
+    photos.forEach(function (p) { if (p && p.id) memPhotoMap[String(p.id)] = p; });
+    restoredList.forEach(function (rp) {
+      if (!rp || !rp.id) return;
+      var existing = memPhotoMap[String(rp.id)];
+      if (!existing) {
+        var sList = rp.subPhotos || (rp.fileName ? [{ subIndex: 0, fileName: rp.fileName, savedToFs: true, _savedToFs: true }] : []);
+        var photoFileName = rp.fileName || (sList[0] ? sList[0].fileName : '');
+        var newObj = {
+          id: rp.id, x: rp.x, y: rp.y, width: rp.width || 1, height: rp.height || 1,
+          blob: null, memo: rp.memo || '', fileName: photoFileName,
+          createdAt: rp.createdAt || '', updatedAt: rp.updatedAt || '',
+          photoNumber: rp.photoNumber || resolvePhotoNumber(rp),
+          numTextId: rp.numTextId || null,
+          specTextId: rp.specTextId || null,
+          specTextIds: rp.specTextIds || null,
+          facilityType: rp.facilityType || '',
+          additionalTypes: rp.additionalTypes || null,
+          subPhotos: sList.length > 0 ? sList : null,
+          subPhotoFiles: rp.subPhotoFiles || (sList.length > 0 ? sList.map(function (s) { return s.fileName; }) : null),
+          isTextOnly: rp.isTextOnly === true,
+          targetGroupKey: rp.targetGroupKey || null,
+          savedToFs: true,
+          _savedToFs: true
+        };
+        photos.push(newObj);
+        memPhotoMap[String(rp.id)] = newObj;
+        restoredPhotosToSave.push(newObj);
+        changedPhotos = true;
+      } else {
+        var patched = false;
+        if (!existing.fileName && rp.fileName) { existing.fileName = rp.fileName; patched = true; }
+        if (!existing.numTextId && rp.numTextId) { existing.numTextId = rp.numTextId; patched = true; }
+        if (!existing.photoNumber && rp.photoNumber) { existing.photoNumber = rp.photoNumber; patched = true; }
+        if (!existing.specTextId && rp.specTextId) { existing.specTextId = rp.specTextId; patched = true; }
+        if ((!existing.specTextIds || existing.specTextIds.length === 0) && rp.specTextIds && rp.specTextIds.length > 0) { existing.specTextIds = rp.specTextIds; patched = true; }
+        if (!existing.targetGroupKey && rp.targetGroupKey) { existing.targetGroupKey = rp.targetGroupKey; patched = true; }
+        if (existing.isTextOnly === undefined && rp.isTextOnly !== undefined) { existing.isTextOnly = rp.isTextOnly; patched = true; }
+        if ((!existing.subPhotos || existing.subPhotos.length <= 1) && rp.subPhotos && rp.subPhotos.length > 1) {
+          existing.subPhotos = rp.subPhotos;
+          existing.subPhotoFiles = rp.subPhotos.map(function (s) { return s.fileName; });
+          patched = true;
+        }
+        if (patched) {
+          restoredPhotosToSave.push(existing);
+          changedPhotos = true;
+        }
+      }
+    });
+  }
+
+  // 3) _metadata.json의 텍스트(사진 연동 + 단독 텍스트 모두) 안전 병합 및 누락 필드 보완
+  if (Array.isArray(fsMeta.texts) && fsMeta.texts.length > 0) {
+    var textById = {};
+    texts.forEach(function (t) { if (t && t.id) textById[String(t.id)] = t; });
+    fsMeta.texts.forEach(function (ft) {
+      if (!ft || !ft.id) return;
+      var cur = textById[String(ft.id)];
+      if (!cur) {
+        var cloned = sanitizeTextsForStorage([ft])[0];
+        if (cloned) {
+          texts.push(cloned);
+          textById[String(ft.id)] = cloned;
+          changedTexts = true;
+        }
+      } else {
+        if ((!cur.text || String(cur.text).trim() === '') && ft.text) { cur.text = ft.text; changedTexts = true; }
+        if (!cur.specValues && ft.specValues) { cur.specValues = ft.specValues; changedTexts = true; }
+        if (!cur.facilityType && ft.facilityType) { cur.facilityType = ft.facilityType; changedTexts = true; }
+        if (!cur.layer && ft.layer) { cur.layer = ft.layer; changedTexts = true; }
+        if (cur.isSub === undefined && ft.isSub !== undefined) { cur.isSub = ft.isSub === true; changedTexts = true; }
+      }
+    });
+  }
+
+  syncGlobalCollections();
+  if (changedPhotos || changedGray) {
+    rebuildSurveyedGroupsFromPhotos();
+    drawPhotoMarkers();
+    refreshAllSurveyedStylesOnMap();
+  }
+  if (changedTexts) {
+    drawTextMarkers();
+  }
+
+  // 4) IndexedDB에 병합 결과를 먼저 안전하게 기록한 뒤 _metadata.json 갱신
+  beginPendingSave();
+  try {
+    if (window.localStore) {
+      if (restoredPhotosToSave.length > 0 && window.localStore.savePhoto) {
+        await savePhotosInBatches(drawing, restoredPhotosToSave, 5);
+      }
+      if ((changedTexts || changedGray) && window.localStore.saveProject) {
+        await window.localStore.saveProject(drawing, {
+          texts: sanitizeTextsForStorage(texts),
+          manualGrayGroups: Object.keys(manualGrayGroups || {}),
+          manualGrayCategories: Object.keys(manualGrayCategories || {}),
+          lastModified: new Date().toISOString()
+        }).catch(function (err) {
+          console.warn('[reconcileWithLocalFsAfterConnect] 프로젝트 병합 저장 오류:', err);
+        });
+      }
+    }
+  } finally {
+    endPendingSave();
+  }
+
+  saveMetadataToLocalFs(captureMetadataSnapshot(drawing));
+}
+
+// 비동기 저장 도중 도면 전환(showFileList 등)에 의한 전역 오염을 막기 위한 불변 스냅샷 캡처
+function captureMetadataSnapshot(overrideDxfFile) {
+  var drawingFile = overrideDxfFile || dxfFileFullName;
+  var photosCopy = (photos || []).map(function (p) {
+    if (!p) return null;
+    return {
+      id: p.id,
+      x: p.x,
+      y: p.y,
+      width: p.width,
+      height: p.height,
+      memo: p.memo || '',
+      fileName: p.fileName || '',
+      createdAt: p.createdAt || '',
+      photoNumber: resolvePhotoNumber(p),
+      numTextId: p.numTextId || null,
+      specTextId: p.specTextId || null,
+      specTextIds: Array.isArray(p.specTextIds) ? p.specTextIds.slice() : null,
+      facilityType: p.facilityType || '',
+      additionalTypes: Array.isArray(p.additionalTypes) ? p.additionalTypes.slice() : [],
+      isTextOnly: p.isTextOnly === true,
+      targetGroupKey: p.targetGroupKey || null,
+      subPhotos: Array.isArray(p.subPhotos) ? p.subPhotos.map(function (s, sIdx) {
+        return {
+          subIndex: s.subIndex !== undefined ? s.subIndex : sIdx,
+          fileName: s.fileName || ''
+        };
+      }) : null
+    };
+  }).filter(Boolean);
+  return {
+    dxfFileFullName: drawingFile,
+    crs: currentCrs || 'EPSG:5186',
+    photos: photosCopy,
+    texts: sanitizeTextsForStorage(texts),
+    manualGrayGroups: Object.keys(manualGrayGroups || {}),
+    manualGrayCategories: Object.keys(manualGrayCategories || {})
+  };
+}
+
+// 도면별 메타데이터를 내부저장소에 저장하는 함수 (선택적 스냅샷 지원)
+function saveMetadataToLocalFs(snapshot) {
+  if (!window.localFs || !window.localFs.isSupported() || !window.localFs.hasBaseDir()) return Promise.resolve(false);
+  var targetFile = (snapshot && snapshot.dxfFileFullName) ? snapshot.dxfFileFullName : dxfFileFullName;
+  if (!targetFile) return Promise.resolve(false);
+
+  var snapPhotos = (snapshot && Array.isArray(snapshot.photos)) ? snapshot.photos : (photos || []);
+  var snapTexts = (snapshot && Array.isArray(snapshot.texts)) ? snapshot.texts : (texts || []);
+  var snapGrayGroups = (snapshot && snapshot.manualGrayGroups !== undefined)
+    ? (Array.isArray(snapshot.manualGrayGroups) ? snapshot.manualGrayGroups.slice() : Object.keys(snapshot.manualGrayGroups || {}))
+    : Object.keys(manualGrayGroups || {});
+  var snapGrayCats = (snapshot && snapshot.manualGrayCategories !== undefined)
+    ? (Array.isArray(snapshot.manualGrayCategories) ? snapshot.manualGrayCategories.slice() : Object.keys(snapshot.manualGrayCategories || {}))
+    : Object.keys(manualGrayCategories || {});
+  var snapCrs = (snapshot && snapshot.crs) ? snapshot.crs : (currentCrs || 'EPSG:5186');
 
   var metadata = {
-    drawingFile: dxfFileFullName,
-    crs: currentCrs || 'EPSG:5186',
+    drawingFile: targetFile,
+    crs: snapCrs,
     lastModified: new Date().toISOString(),
-    manualGrayGroups: Object.keys(manualGrayGroups || {}),
-    manualGrayCategories: Object.keys(manualGrayCategories || {}),
+    manualGrayGroups: snapGrayGroups,
+    manualGrayCategories: snapGrayCats,
     photos: [],
-    texts: (texts || []).map(function (t) {
+    texts: snapTexts.map(function (t) {
       return {
         id: t.id,
         x: t.x,
@@ -1709,9 +2270,9 @@ function saveMetadataToLocalFs() {
   };
 
   // 사진 리스트 구성 (CAD 전개 및 맵에디터 호환을 위해 서브사진까지 모두 평탄화하여 누락 없이 등록)
-  if (photos && photos.length > 0) {
-    photos.forEach(function (p) {
-      var photoNumVal = resolvePhotoNumber(p);
+  if (snapPhotos && snapPhotos.length > 0) {
+    snapPhotos.forEach(function (p) {
+      var photoNumVal = (p && p.photoNumber && String(p.photoNumber).trim() !== '') ? String(p.photoNumber).trim() : resolvePhotoNumber(p);
 
       if (p.subPhotos && p.subPhotos.length > 0) {
         var sList = p.subPhotos.map(function (s, sIdx) {
@@ -1776,7 +2337,8 @@ function saveMetadataToLocalFs() {
     });
   }
 
-  window.localFs.saveMetadataFile(dxfFileFullName, metadata).then(function (ok) {
+  beginPendingSave();
+  return window.localFs.saveMetadataFile(targetFile, metadata).then(function (ok) {
     if (ok) {
       console.log('[localFs] 메타데이터 저장 완료');
     } else {
@@ -1785,11 +2347,15 @@ function saveMetadataToLocalFs() {
         showToast('⚠️ 메타데이터 파일 저장에 실패했습니다. 폴더 권한을 확인하거나 메뉴의 ZIP 백업을 이용해 주세요.');
       }
     }
+    return ok;
   }).catch(function (err) {
     console.warn('[localFs] 메타데이터 저장 실패:', err);
     if (typeof showToast === 'function') {
       showToast('⚠️ 메타데이터 파일 저장에 실패했습니다. 폴더 권한을 확인하거나 메뉴의 ZIP 백업을 이용해 주세요.');
     }
+    return false;
+  }).finally(function () {
+    endPendingSave();
   });
 }
 
@@ -1927,9 +2493,7 @@ function showFileList() {
   dxfGoogleFeaturesSource = [];
   spatialIndex = null;
   spatialIndexOversize = [];
-  if (typeof localStorage !== 'undefined') {
-    localStorage.removeItem('dmap:lastDxfFile');
-  }
+  safeRemoveStorage('dmap:lastDxfFile');
   if (fileListScreen) fileListScreen.classList.remove('hidden');
   if (viewerScreen) viewerScreen.classList.add('hidden');
   if (viewerUI) viewerUI.classList.add('hidden');
@@ -2179,7 +2743,7 @@ function parseDxfTextAndBuildRefs(text) {
 /**
  * 파싱 결과를 전역에 반영하고 뷰어·지도·마커를 갱신. (로드 플로우 공통, fromCache=true일 때 불필요한 캐시 재저장 생략)
  */
-function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile, fromCache) {
+function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile, fromCache, fileMeta) {
   try {
     if (isPolygonGrayMode) exitPolygonGrayMode(true);
     resetLastSpecs();
@@ -2190,14 +2754,12 @@ function applyDxfLoadResult(dxfFileNameStr, dxfDataResult, imageRefsWithFile, fr
     dxfImageRefs = imageRefsWithFile;
     dxfFileName = dxfFileFullName = dxfFileNameStr;
     
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('dmap:lastDxfFile', dxfFileNameStr);
-    }
+    safeSetStorage('dmap:lastDxfFile', dxfFileNameStr);
 
     if (!fromCache && window.localStore && window.localStore.saveDxfCache) {
       window.localStore.saveDxfCache(dxfFileNameStr, dxfDataResult, imageRefsWithFile.map(function (r) {
         return { id: r.id, x: r.x, y: r.y, fileName: r.fileName };
-      })).catch(function (err) {
+      }), fileMeta).catch(function (err) {
         console.warn('도면 캐시 저장 실패:', err);
       });
     }
@@ -2355,9 +2917,8 @@ function postWorkerTask(payload, timeoutMs) {
     if (timeoutMs && timeoutMs > 0) {
       timer = setTimeout(function () {
         if (_workerPendingMap[reqId]) {
-          delete _workerPendingMap[reqId];
-          _scheduleSharedWorkerIdleCleanup();
-          reject(new Error('워커 작업 제한시간 초과'));
+          // 멈춘 워커를 즉시 종료·초기화하여 후속 촬영/파싱이 연속 지연되지 않도록 차단
+          _failAllPendingWorkerTasks(new Error('워커 작업 제한시간 초과'));
         }
       }, timeoutMs);
     }
@@ -2391,6 +2952,20 @@ function parseDxfWithWorker(text) {
   });
 }
 
+function isDxfCacheValidForFile(project, file) {
+  if (!project || !project.dxfData || !project.dxfData.entities || project.dxfData.entities.length === 0) {
+    return false;
+  }
+  if (!file) return true;
+  if (typeof project.dxfFileSize === 'number' && typeof file.size === 'number' && project.dxfFileSize !== file.size) {
+    return false;
+  }
+  if (typeof project.dxfFileLastModified === 'number' && typeof file.lastModified === 'number' && project.dxfFileLastModified !== file.lastModified) {
+    return false;
+  }
+  return true;
+}
+
 function readAndParseDxfFromFolder(dxfFile, fileMapByBasename) {
   dxfFile.text().then(function (text) {
     parseDxfWithWorker(text).then(function (result) {
@@ -2399,7 +2974,8 @@ function readAndParseDxfFromFolder(dxfFile, fileMapByBasename) {
         var matched = fileMapByBasename[base] || fileMapByBasename[(r.fileName || '').toLowerCase()];
         return { id: 'dxfimg-' + idx, x: r.x, y: r.y, fileName: r.fileName, file: matched || null };
       });
-      applyDxfLoadResult(dxfFile.name, result.dxfData, imageRefsWithFile, false);
+      var fileMeta = { size: dxfFile.size, lastModified: dxfFile.lastModified };
+      applyDxfLoadResult(dxfFile.name, result.dxfData, imageRefsWithFile, false, fileMeta);
     }).catch(function (err) {
       console.error('DXF 로드 오류:', err);
       alert('DXF 파일을 여는데 실패했습니다: ' + (err.message || err));
@@ -2432,10 +3008,10 @@ function loadDxfFromFolder(files) {
   });
   showLoading(true);
 
-  // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈 (불필요한 캐시 중복 재저장 생략!)
+  // [캐시 우선 즉시 로드] 파일 크기·수정시각이 일치하면 즉시 오픈, 변경된 도면이면 재파싱
   if (window.localStore && typeof window.localStore.loadProject === 'function') {
     window.localStore.loadProject(dxfFile.name).then(function (project) {
-      if (project && project.dxfData && project.dxfData.entities && project.dxfData.entities.length > 0) {
+      if (isDxfCacheValidForFile(project, dxfFile)) {
         var cachedRefs = (project.dxfImageRefs || []).map(function (r, idx) {
           var base = fileBasename(r.fileName).toLowerCase();
           var matched = fileMapByBasename[base] || fileMapByBasename[(r.fileName || '').toLowerCase()];
@@ -2460,7 +3036,8 @@ function readAndParseSingleDxf(file) {
       var imageRefsWithFile = result.rawImageRefs.map(function (r, idx) {
         return { id: 'dxfimg-' + idx, x: r.x, y: r.y, fileName: r.fileName, file: null };
       });
-      applyDxfLoadResult(file.name, result.dxfData, imageRefsWithFile, false);
+      var fileMeta = { size: file.size, lastModified: file.lastModified };
+      applyDxfLoadResult(file.name, result.dxfData, imageRefsWithFile, false, fileMeta);
     }).catch(function (err) {
       console.error('DXF 로드 오류:', err);
       alert('DXF 파일을 여는데 실패했습니다: ' + (err.message || err));
@@ -2478,10 +3055,10 @@ function loadDxfFile(file) {
   lastLoadedInputFolderName = '';
   showLoading(true);
 
-  // [캐시 우선 즉시 로드] IndexedDB에 이전에 파싱된 도면 데이터가 있으면 0.1초 즉시 오픈 (불필요한 캐시 중복 재저장 생략!)
+  // [캐시 우선 즉시 로드] 파일 크기·수정시각이 일치하면 즉시 오픈, 변경된 도면이면 재파싱
   if (window.localStore && typeof window.localStore.loadProject === 'function') {
     window.localStore.loadProject(file.name).then(function (project) {
-      if (project && project.dxfData && project.dxfData.entities && project.dxfData.entities.length > 0) {
+      if (isDxfCacheValidForFile(project, file)) {
         var cachedRefs = (project.dxfImageRefs || []).map(function (r, idx) {
           return { id: 'dxfimg-' + idx, x: r.x, y: r.y, fileName: r.fileName, file: null };
         });
@@ -2510,7 +3087,7 @@ var dxfTextVisible = true;
 var photoMarkersVisible = true;
 var dxfImageMarkersVisible = true;
 // [V03 방안 A] 조사완료 도면(블록·폴리선) 및 마커 옅은 회색 표시 토글 + O(1) 핀셋 그룹 색인/참조 카운트
-var surveyedGrayVisible = typeof localStorage !== 'undefined' ? (localStorage.getItem('dmap:surveyedGray') !== 'false') : true;
+var surveyedGrayVisible = safeGetStorage('dmap:surveyedGray', 'true') !== 'false';
 var dxfRawFeaturesSource = []; // 순수 경량 GeoJSON 피처 배열 (초기 일괄 지도 객체 생성 없이 지연 생성)
 var dxfRawGroupMap = {}; // groupKey -> rawFeature[] (전체 도면 그룹 즉시 색인)
 var dxfGroupFeaturesMap = {}; // groupKey ('insert_15' | 'ent_42') -> 실체화된 google.maps.Data.Feature[]
@@ -3340,9 +3917,7 @@ function deleteDataForProject() {
     clearAllSurveyedGroups();
     
     // 사진번호 카운터 초기화 (도면 dmap:lastDxfFile는 유지하여 도면 보존)
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('dmap:lastPhotoNumber');
-    }
+    safeRemoveStorage('dmap:lastPhotoNumber');
     
     drawPhotoMarkers();
     drawTextMarkers();
@@ -3472,7 +4047,7 @@ function bindCrsModal() {
 
 function changeCrs(newCrs) {
   currentCrs = newCrs;
-  if (typeof localStorage !== 'undefined') localStorage.setItem('dmap:crs', newCrs);
+  safeSetStorage('dmap:crs', newCrs);
   if (window.DxfToGeoJSON && window.DxfToGeoJSON.setCrs) {
     window.DxfToGeoJSON.setCrs(newCrs);
   }
@@ -3793,17 +4368,36 @@ function getDxfBaseName() {
   return base.replace(/\.dxf$/i, '');
 }
 
-/** ADMAP과 동일: 사진 파일명 = 기준명_photo_MMDDHHmmss.jpg */
-function generatePhotoFileName(photoNum) {
-  var baseName = getDxfBaseName();
-  var now = new Date();
+var _lastPhotoTsMs = 0;
+function sanitizeFileNameToken(str) {
+  return String(str == null ? '' : str)
+    .replace(/[\/\\:*?"<>|\r\n\t]+/g, '_')
+    .replace(/\.+$/g, '')
+    .trim();
+}
+
+/** 사진 파일명 생성 (특수문자 정제 + 밀리초 단조 타임스탬프 + 서브사진 전용 _subN_ 구분자) */
+function generatePhotoFileName(photoNum, subIdx) {
+  var baseName = sanitizeFileNameToken(getDxfBaseName()) || 'photo';
+  var nowMs = Date.now();
+  if (nowMs <= _lastPhotoTsMs) nowMs = _lastPhotoTsMs + 1;
+  _lastPhotoTsMs = nowMs;
+  var now = new Date(nowMs);
   var mm = String(now.getMonth() + 1).padStart(2, '0');
   var dd = String(now.getDate()).padStart(2, '0');
   var hh = String(now.getHours()).padStart(2, '0');
   var min = String(now.getMinutes()).padStart(2, '0');
   var ss = String(now.getSeconds()).padStart(2, '0');
-  var numStr = photoNum ? photoNum + '_' : '';
-  return baseName + '_photo_' + numStr + mm + dd + hh + min + ss + '.jpg';
+  var ms = String(now.getMilliseconds()).padStart(3, '0');
+  var cleanNum = sanitizeFileNameToken(photoNum);
+  var hasSub = (subIdx !== undefined && subIdx !== null && Number(subIdx) > 0);
+  var numPart = '';
+  if (cleanNum) {
+    numPart = hasSub ? (cleanNum + '_sub' + Number(subIdx) + '_') : (cleanNum + '_');
+  } else if (hasSub) {
+    numPart = 'sub' + Number(subIdx) + '_';
+  }
+  return baseName + '_photo_' + numPart + mm + dd + hh + min + ss + ms + '.jpg';
 }
 
 function showImageSizeModal() {
@@ -3826,7 +4420,7 @@ function closeImageSizeModal() {
 function setImageSize(size) {
   if (!['500KB', '1MB', '2MB', 'original'].includes(size)) return;
   imageSizeSetting = size;
-  if (typeof localStorage !== 'undefined') localStorage.setItem('dmap:imageSize', size);
+  safeSetStorage('dmap:imageSize', size);
   closeImageSizeModal();
   updateFileNameDisplay();
 }
@@ -3974,12 +4568,12 @@ function loadMetadataAndDisplay(dxfFile) {
     var loadedManualGroups = Array.isArray(project.manualGrayGroups) ? project.manualGrayGroups.slice() : null;
     var loadedManualCats = Array.isArray(project.manualGrayCategories) ? project.manualGrayCategories.slice() : null;
 
-    // 로컬 파일시스템에 저장된 메타데이터가 있다면 자동 복원 및 동기화 (2.5초 안전 제한시간 적용)
+    // 로컬 파일시스템에 저장된 메타데이터가 있다면 자동 복원 및 동기화 (6.5초 안전 제한시간 적용)
     if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
       try {
         var fsMeta = await Promise.race([
           window.localFs.loadMetadataFile(dxfFile),
-          new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2500); })
+          new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 6500); })
         ]);
         if (fsMeta) {
           var needSyncGrayToDb = false;
@@ -3999,67 +4593,18 @@ function loadMetadataAndDisplay(dxfFile) {
             }).catch(function () {});
           }
         }
-        if (fsMeta && fsMeta.photos && fsMeta.photos.length > 0) {
-          var primaryMap = {};
-          var orphanSubs = [];
+        if (fsMeta && ((fsMeta.photos && fsMeta.photos.length > 0) || (fsMeta.texts && fsMeta.texts.length > 0))) {
+          var restoredList = (fsMeta.photos && fsMeta.photos.length > 0)
+            ? reconstructPhotosFromFsMeta(fsMeta.photos)
+            : [];
 
-          fsMeta.photos.forEach(function (rawP) {
-            var isSub = rawP.isSubPhoto === true || (rawP.id && String(rawP.id).indexOf('_sub_') !== -1);
-            if (isSub) {
-              orphanSubs.push(rawP);
-            } else {
-              primaryMap[rawP.id] = rawP;
-              if (!rawP.subPhotos) {
-                rawP.subPhotos = [];
-              }
-              if (rawP.subPhotos.length === 0 && rawP.subPhotoFiles && rawP.subPhotoFiles.length > 0) {
-                rawP.subPhotos = rawP.subPhotoFiles.map(function (fn, sIdx) {
-                  return { subIndex: sIdx, fileName: fn };
-                });
-              } else if (rawP.subPhotos.length === 0 && rawP.fileName) {
-                rawP.subPhotos = [{ subIndex: 0, fileName: rawP.fileName }];
-              }
-            }
-          });
-
-          orphanSubs.forEach(function (subP) {
-            var parentId = subP.parentPhotoId;
-            if (!parentId && subP.id) {
-              var idx = String(subP.id).indexOf('_sub_');
-              if (idx !== -1) parentId = String(subP.id).substring(0, idx);
-            }
-            if (parentId && primaryMap[parentId]) {
-              var parent = primaryMap[parentId];
-              if (!parent.subPhotos) parent.subPhotos = [];
-              var exists = parent.subPhotos.some(function (sp) {
-                return sp.fileName === subP.fileName;
-              });
-              if (!exists) {
-                parent.subPhotos.push({
-                  subIndex: parent.subPhotos.length,
-                  fileName: subP.fileName || ''
-                });
-              }
-            }
-          });
-
-          var restoredList = [];
-          for (var rk in primaryMap) {
-            if (Object.prototype.hasOwnProperty.call(primaryMap, rk)) {
-              restoredList.push(primaryMap[rk]);
-            }
-          }
-
+          var needSaveRecoveredTexts = false;
           if (!loadedPhotos || loadedPhotos.length === 0) {
-            loadedPhotos = restoredList;
-            if (fsMeta.texts && fsMeta.texts.length > 0) {
-              project.texts = fsMeta.texts;
+            if (restoredList.length > 0) {
+              loadedPhotos = restoredList;
+              await savePhotosInBatches(dxfFile, loadedPhotos, 5);
             }
-            window.localStore.saveProject(dxfFile, { texts: project.texts, lastModified: fsMeta.lastModified || new Date().toISOString() });
-            for (var i = 0; i < loadedPhotos.length; i++) {
-              window.localStore.savePhoto(dxfFile, loadedPhotos[i]);
-            }
-          } else {
+          } else if (restoredList.length > 0) {
             // IndexedDB에 이미 사진이 있더라도 파일시스템 메타데이터와 파일명 및 subPhotos 보정 동기화
             var metaMap = {};
             restoredList.forEach(function (rp) {
@@ -4080,30 +4625,33 @@ function loadMetadataAndDisplay(dxfFile) {
                 }
               }
             });
-            // [V05] IndexedDB texts에 빠진 사진번호·제원 텍스트가 _metadata.json에 있으면 안전 복원
-            if (Array.isArray(fsMeta.texts) && fsMeta.texts.length > 0) {
-              if (!Array.isArray(project.texts)) project.texts = [];
-              var existingTextMap = {};
-              project.texts.forEach(function (t) { if (t && t.id) existingTextMap[t.id] = true; });
-              var referencedIds = {};
-              loadedPhotos.forEach(function (lp) {
-                if (lp.numTextId) referencedIds[lp.numTextId] = true;
-                if (lp.specTextId) referencedIds[lp.specTextId] = true;
-                if (Array.isArray(lp.specTextIds)) {
-                  lp.specTextIds.forEach(function (tid) { if (tid) referencedIds[tid] = true; });
+          }
+
+          // [V06] 사진 연동 텍스트와 단독 텍스트를 모두 포함하여 _metadata.json 누락 텍스트 완전 복원
+          if (Array.isArray(fsMeta.texts) && fsMeta.texts.length > 0) {
+            if (!Array.isArray(project.texts)) project.texts = [];
+            var existingTextMap = {};
+            project.texts.forEach(function (t) { if (t && t.id) existingTextMap[String(t.id)] = true; });
+            fsMeta.texts.forEach(function (ft) {
+              if (ft && ft.id && !existingTextMap[String(ft.id)]) {
+                var cleanFt = sanitizeTextsForStorage([ft])[0];
+                if (cleanFt) {
+                  project.texts.push(cleanFt);
+                  existingTextMap[String(ft.id)] = true;
+                  needSaveRecoveredTexts = true;
                 }
-              });
-              var mergedMissingTexts = false;
-              fsMeta.texts.forEach(function (ft) {
-                if (ft && ft.id && referencedIds[ft.id] && !existingTextMap[ft.id]) {
-                  project.texts.push(ft);
-                  existingTextMap[ft.id] = true;
-                  mergedMissingTexts = true;
-                }
-              });
-              if (mergedMissingTexts && window.localStore && window.localStore.saveProject) {
-                window.localStore.saveProject(dxfFile, { texts: project.texts, lastModified: fsMeta.lastModified || new Date().toISOString() }).catch(function () {});
               }
+            });
+          }
+
+          if (needSaveRecoveredTexts && window.localStore && window.localStore.saveProject) {
+            try {
+              await window.localStore.saveProject(dxfFile, {
+                texts: sanitizeTextsForStorage(project.texts),
+                lastModified: fsMeta.lastModified || new Date().toISOString()
+              });
+            } catch (syncTextErr) {
+              console.warn('[loadMetadataAndDisplay] 복원 텍스트 저장 오류:', syncTextErr);
             }
           }
         }
@@ -4160,6 +4708,18 @@ function loadMetadataAndDisplay(dxfFile) {
       }
 
       var photoFileName = p.fileName || (sList && sList[0] ? sList[0].fileName : '');
+      var hasFsEnv = !!(window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir());
+      var resolvedSavedToFs;
+      if (p.savedToFs === true || p._savedToFs === true) {
+        resolvedSavedToFs = true;
+      } else if (p.savedToFs === false || p._savedToFs === false) {
+        resolvedSavedToFs = false;
+      } else if (!p.blob && photoFileName && hasFsEnv) {
+        // 레거시 V05 FS 저장 레코드(savedToFs 미기록 & blob 없음): false로 강제하지 않고 undefined 유지
+        resolvedSavedToFs = undefined;
+      } else {
+        resolvedSavedToFs = false;
+      }
 
       photos.push({
         id: p.id, x: p.x, y: p.y, width: p.width, height: p.height,
@@ -4174,7 +4734,9 @@ function loadMetadataAndDisplay(dxfFile) {
         subPhotos: sList || null,
         subPhotoFiles: p.subPhotoFiles || (sList ? sList.map(function (s) { return s.fileName; }) : null),
         isTextOnly: p.isTextOnly === true,
-        targetGroupKey: p.targetGroupKey || null
+        targetGroupKey: p.targetGroupKey || null,
+        savedToFs: resolvedSavedToFs,
+        _savedToFs: resolvedSavedToFs
       });
     });
     manualGrayGroups = {};
@@ -4447,13 +5009,25 @@ function removePhotoMarker(photoId) {
 }
 
 var toastTimer = null;
+var _activeToastIsError = false;
+function isErrorToastMessage(message) {
+  var s = String(message || '');
+  return s.indexOf('⚠️') !== -1 || s.indexOf('오류') !== -1 || s.indexOf('실패') !== -1;
+}
 function showToast(message) {
   var container = document.getElementById('toast-container');
   var msgEl = document.getElementById('toast-message');
   if (!container || !msgEl) return;
 
+  var isErr = isErrorToastMessage(message);
+  // 경고/오류 토스트가 아직 표시 중이면 일반 성공 토스트가 덮어쓰지 않도록 보호
+  if (_activeToastIsError && !isErr && toastTimer) {
+    return;
+  }
+
   msgEl.textContent = message;
   container.classList.add('show');
+  _activeToastIsError = isErr;
 
   if (toastTimer) {
     clearTimeout(toastTimer);
@@ -4462,22 +5036,26 @@ function showToast(message) {
   toastTimer = setTimeout(function () {
     container.classList.remove('show');
     toastTimer = null;
-  }, 2000);
+    _activeToastIsError = false;
+  }, isErr ? 4000 : 2000);
 }
 
-// 텍스트 객체별 WGS84 LatLng 좌표 캐시 (수백 개 저장 시 proj4 반복 연산 원천 제거)
+// 텍스트 객체별 WGS84 LatLng 좌표 캐시 (WeakMap 보관: texts 원본 오염 및 IndexedDB DataCloneError 원천 차단)
 function getCachedTextLatLng(t) {
   if (!t) return null;
-  if (t._cachedLatLng && t._cachedX === t.x && t._cachedY === t.y && t._cachedCrs === currentCrs) {
-    return t._cachedLatLng;
+  if (_textLatLngCache) {
+    var cached = _textLatLngCache.get(t);
+    if (cached && cached.x === t.x && cached.y === t.y && cached.crs === currentCrs) {
+      return cached.latLng;
+    }
   }
   var pos = dxfToLatLng(t.x, t.y);
   if (!pos) return null;
-  t._cachedLatLng = new google.maps.LatLng(pos.lat, pos.lng);
-  t._cachedX = t.x;
-  t._cachedY = t.y;
-  t._cachedCrs = currentCrs;
-  return t._cachedLatLng;
+  var latLng = new google.maps.LatLng(pos.lat, pos.lng);
+  if (_textLatLngCache) {
+    _textLatLngCache.set(t, { latLng: latLng, x: t.x, y: t.y, crs: currentCrs });
+  }
+  return latLng;
 }
 
 // [2단계 초경량 부분 갱신] 사진 저장마다 수백 개 DOM 전체를 파괴·재생성하지 않고 변경·추가된 글자만 0.005초 증분 동기화
@@ -4814,9 +5392,10 @@ function bindMapLongPress() {
 // ==========================================
 // [촬영 모드 및 인앱 고속 즉시 촬영 카메라 서브시스템]
 // ==========================================
-var cameraModeSetting = localStorage.getItem('sdmap_camera_mode') || 'fast';
-var fastCameraSizeSetting = localStorage.getItem('sdmap_fast_cam_size') || '1MB';
+var cameraModeSetting = safeGetStorage('sdmap_camera_mode', 'fast') || 'fast';
+var fastCameraSizeSetting = safeGetStorage('sdmap_fast_cam_size', '1MB') || '1MB';
 var isCameraCapturing = false; // 카메라 촬영 중 플래그 (바텀시트 외부클릭 시 조사대상 데이터 유실 방지)
+var _isCapturingFastCamera = false; // 고속 카메라 셔터 중복 터치 방지 락
 var fastCameraStream = null;
 var fastCameraTrack = null;
 var fastCameraCallback = null;
@@ -4955,7 +5534,7 @@ function toggleFastCameraSize() {
   } else {
     fastCameraSizeSetting = '1MB';
   }
-  localStorage.setItem('sdmap_fast_cam_size', fastCameraSizeSetting);
+  safeSetStorage('sdmap_fast_cam_size', fastCameraSizeSetting);
   updateFastCameraSizeUI();
   if (fastCameraSizeSetting === '500KB') {
     showToast('고속 촬영 화질: 500KB (3:4/4:3 표준, 약 150~300KB)');
@@ -4981,13 +5560,13 @@ function updateCameraModeMenuLabel() {
 function toggleCameraMode() {
   if (cameraModeSetting === 'fast') {
     cameraModeSetting = 'standard';
-    localStorage.setItem('sdmap_camera_mode', 'standard');
+    safeSetStorage('sdmap_camera_mode', 'standard');
     updateCameraModeMenuLabel();
     updateFileNameDisplay();
     showToast('📷 일반 고화질 모드 (기본 카메라 앱 실행, 원본화질 무변환 저장)');
   } else {
     cameraModeSetting = 'fast';
-    localStorage.setItem('sdmap_camera_mode', 'fast');
+    safeSetStorage('sdmap_camera_mode', 'fast');
     updateCameraModeMenuLabel();
     updateFileNameDisplay();
     showToast('⚡ 고속 즉시 촬영 모드 (셔터 터치 즉시 확인 없이 창 열림)');
@@ -5378,130 +5957,152 @@ function toggleFastCameraTorch() {
 
 /** 셔터 클릭: 레터박스 뷰파인더 화면과 100% 일치하는 3:4(세로) / 4:3(가로) 사진 정밀 캡처 */
 function captureFastCamera() {
+  if (_isCapturingFastCamera) return;
   var video = document.getElementById('fast-camera-video');
   var flash = document.getElementById('fc-flash-overlay');
 
   if (!video || !fastCameraStream) return;
+  _isCapturingFastCamera = true;
 
-  // 플래시 애니메이션
-  if (flash) {
-    flash.classList.add('active');
-    setTimeout(function () { flash.classList.remove('active'); }, 150);
-  }
-
-  // 1MB / 500KB 해상도 및 압축품질 지정
-  var targetSize = fastCameraSizeSetting || '1MB';
-  var maxDim = (targetSize === '500KB') ? 1280 : 1920;
-  var quality = (targetSize === '500KB') ? 0.78 : 0.85;
-
-  var vw = video.videoWidth || 1920;
-  var vh = video.videoHeight || 1440;
-
-  // 가로 모드 판정 (수동 모드 또는 센서/화면 모드)
-  var isScreenWide = (window.innerWidth > window.innerHeight);
-  var isLandscape = false;
-  if (fastCameraOrientMode === 'portrait') {
-    isLandscape = false;
-  } else if (fastCameraOrientMode === 'landscape') {
-    isLandscape = true;
-  } else {
-    isLandscape = (fastCameraIsLandscape || isScreenWide);
-  }
-
-  // 목표 캔버스 크기 결정 (세로는 3:4, 가로는 4:3)
-  var targetW, targetH;
-  if (isLandscape) {
-    targetW = maxDim;
-    targetH = Math.round(maxDim * (3 / 4)); // 1920×1440 또는 1280×960 (가로 4:3)
-  } else {
-    targetH = maxDim;
-    targetW = Math.round(maxDim * (3 / 4)); // 1440×1920 또는 960×1280 (세로 3:4)
-  }
-
-  var canvas = document.createElement('canvas');
-  canvas.width = targetW;
-  canvas.height = targetH;
-  var ctx = canvas.getContext('2d');
-
-  // 화면 회전 잠금(세로 고정) 상태에서 기기를 가로로 눕혀 찍었을 때 회전 보정
-  var needRotation = (isLandscape && !isScreenWide);
-
-  if (needRotation) {
-    // 세로 화면에서 기기만 가로로 눕힌 경우: 90도 회전 보정하여 똑바로 선 가로 4:3 사진 생성
-    ctx.save();
-    ctx.translate(targetW / 2, targetH / 2);
-
-    // 각도 매핑: 270도(좌측 눕힘)이면 -90도, 그 외(우측 눕힘/기본 가로)는 90도
-    var rotDeg = (fastCameraDeviceAngle === 270) ? -90 : 90;
-    ctx.rotate((rotDeg * Math.PI) / 180);
-
-    // 회전된 좌표계에서의 캔버스 크기는 세로 3:4 (가로 targetH, 세로 targetW)
-    var rotW = targetH;
-    var rotH = targetW;
-    var cropRatio = rotW / rotH; // 3/4
-    var streamRatio = vw / vh;
-    var sx, sy, sw, sh;
-
-    if (streamRatio > cropRatio) {
-      sw = Math.round(vh * cropRatio);
-      sh = vh;
-      sx = Math.round((vw - sw) / 2);
-      sy = 0;
-    } else {
-      sw = vw;
-      sh = Math.round(vw / cropRatio);
-      sx = 0;
-      sy = Math.round((vh - sh) / 2);
+  try {
+    // 플래시 애니메이션
+    if (flash) {
+      flash.classList.add('active');
+      setTimeout(function () { flash.classList.remove('active'); }, 150);
     }
 
-    ctx.drawImage(video, sx, sy, sw, sh, -rotW / 2, -rotH / 2, rotW, rotH);
-    ctx.restore();
-  } else {
-    // 세로 촬영 또는 OS 화면 자체가 가로 모드일 때 (회전 없이 1:1 크롭)
-    var cropRatio = targetW / targetH; // 세로는 3/4, 가로는 4/3
-    var streamRatio = vw / vh;
-    var sx, sy, sw, sh;
+    // 1MB / 500KB 해상도 및 압축품질 지정
+    var targetSize = fastCameraSizeSetting || '1MB';
+    var maxDim = (targetSize === '500KB') ? 1280 : 1920;
+    var quality = (targetSize === '500KB') ? 0.78 : 0.85;
 
-    if (streamRatio > cropRatio) {
-      sw = Math.round(vh * cropRatio);
-      sh = vh;
-      sx = Math.round((vw - sw) / 2);
-      sy = 0;
+    var vw = video.videoWidth || 1920;
+    var vh = video.videoHeight || 1440;
+
+    // 가로 모드 판정 (수동 모드 또는 센서/화면 모드)
+    var isScreenWide = (window.innerWidth > window.innerHeight);
+    var isLandscape = false;
+    if (fastCameraOrientMode === 'portrait') {
+      isLandscape = false;
+    } else if (fastCameraOrientMode === 'landscape') {
+      isLandscape = true;
     } else {
-      sw = vw;
-      sh = Math.round(vw / cropRatio);
-      sx = 0;
-      sy = Math.round((vh - sh) / 2);
+      isLandscape = (fastCameraIsLandscape || isScreenWide);
     }
 
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
-  }
+    // 목표 캔버스 크기 결정 (세로는 3:4, 가로는 4:3)
+    var targetW, targetH;
+    if (isLandscape) {
+      targetW = maxDim;
+      targetH = Math.round(maxDim * (3 / 4)); // 1920×1440 또는 1280×960 (가로 4:3)
+    } else {
+      targetH = maxDim;
+      targetW = Math.round(maxDim * (3 / 4)); // 1440×1920 또는 960×1280 (세로 3:4)
+    }
 
-  canvas.toBlob(function (blob) {
-    // 캔버스 GPU 메모리 즉시 반환 (누수 차단)
-    canvas.width = 0;
-    canvas.height = 0;
-    ctx = null;
-    canvas = null;
-
-    if (!blob) {
-      showToast('사진 캡처에 실패했습니다.');
+    var canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) {
+      _isCapturingFastCamera = false;
       isCameraCapturing = false;
+      showToast('사진 캡처 컨텍스트 생성에 실패했습니다.');
       return;
     }
 
-    var fileName = 'PHOTO_' + Date.now() + '.jpg';
-    var file = new File([blob], fileName, { type: 'image/jpeg' });
+    // 화면 회전 잠금(세로 고정) 상태에서 기기를 가로로 눕혀 찍었을 때 회전 보정
+    var needRotation = (isLandscape && !isScreenWide);
 
-    var cb = fastCameraCallback;
-    fastCameraCallback = null;
+    if (needRotation) {
+      // 세로 화면에서 기기만 가로로 눕힌 경우: 90도 회전 보정하여 똑바로 선 가로 4:3 사진 생성
+      ctx.save();
+      ctx.translate(targetW / 2, targetH / 2);
 
-    closeFastCameraModal(false);
+      // 각도 매핑: 270도(좌측 눕힘)이면 -90도, 그 외(우측 눕힘/기본 가로)는 90도
+      var rotDeg = (fastCameraDeviceAngle === 270) ? -90 : 90;
+      ctx.rotate((rotDeg * Math.PI) / 180);
 
-    if (typeof cb === 'function') {
-      cb(file);
+      // 회전된 좌표계에서의 캔버스 크기는 세로 3:4 (가로 targetH, 세로 targetW)
+      var rotW = targetH;
+      var rotH = targetW;
+      var cropRatio = rotW / rotH; // 3/4
+      var streamRatio = vw / vh;
+      var sx, sy, sw, sh;
+
+      if (streamRatio > cropRatio) {
+        sw = Math.round(vh * cropRatio);
+        sh = vh;
+        sx = Math.round((vw - sw) / 2);
+        sy = 0;
+      } else {
+        sw = vw;
+        sh = Math.round(vw / cropRatio);
+        sx = 0;
+        sy = Math.round((vh - sh) / 2);
+      }
+
+      ctx.drawImage(video, sx, sy, sw, sh, -rotW / 2, -rotH / 2, rotW, rotH);
+      ctx.restore();
+    } else {
+      // 세로 촬영 또는 OS 화면 자체가 가로 모드일 때 (회전 없이 1:1 크롭)
+      var cropRatio = targetW / targetH; // 세로는 3/4, 가로는 4/3
+      var streamRatio = vw / vh;
+      var sx, sy, sw, sh;
+
+      if (streamRatio > cropRatio) {
+        sw = Math.round(vh * cropRatio);
+        sh = vh;
+        sx = Math.round((vw - sw) / 2);
+        sy = 0;
+      } else {
+        sw = vw;
+        sh = Math.round(vw / cropRatio);
+        sx = 0;
+        sy = Math.round((vh - sh) / 2);
+      }
+
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, targetW, targetH);
     }
-  }, 'image/jpeg', quality);
+
+    canvas.toBlob(function (blob) {
+      try {
+        // 캔버스 GPU 메모리 즉시 반환 (누수 차단)
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+        ctx = null;
+        canvas = null;
+
+        if (!blob) {
+          showToast('사진 캡처에 실패했습니다.');
+          isCameraCapturing = false;
+          return;
+        }
+
+        var fileName = 'PHOTO_' + Date.now() + '.jpg';
+        var file = new File([blob], fileName, { type: 'image/jpeg' });
+        file._alreadyCompressed = true;
+
+        var cb = fastCameraCallback;
+        fastCameraCallback = null;
+
+        closeFastCameraModal(false);
+
+        if (typeof cb === 'function') {
+          cb(file);
+        }
+      } finally {
+        _isCapturingFastCamera = false;
+      }
+    }, 'image/jpeg', quality);
+  } catch (capErr) {
+    _isCapturingFastCamera = false;
+    isCameraCapturing = false;
+    console.error('[captureFastCamera] 캡처 예외:', capErr);
+    showToast('사진 캡처에 실패했습니다.');
+  }
 }
 
 var fastCameraSuspendedByVisibility = false;
@@ -5552,6 +6153,7 @@ function resumeFastCameraAfterVisibility() {
 
 /** 고속 즉시 촬영 모달 닫기 및 리소스 해제 */
 function closeFastCameraModal(isCanceled) {
+  _isCapturingFastCamera = false;
   fastCameraSuspendedByVisibility = false;
   var modal = document.getElementById('fast-camera-modal');
   if (modal) modal.classList.add('hidden');
@@ -5693,6 +6295,10 @@ function bindContextMenu() {
 }
 
 function compressImage(file, targetSize) {
+  // 고속 즉시 촬영에서 이미 목표 용량 이하로 압축된 JPEG는 중복 재압축 생략
+  if (file && file._alreadyCompressed && (!targetSize || (typeof file.size === 'number' && file.size <= targetSize * 1.15))) {
+    return Promise.resolve(file);
+  }
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
     return compressImageFallback(file, targetSize);
   }
@@ -5774,6 +6380,10 @@ function compressImageFallback(file, targetSize) {
       var tolerance = 0.12, maxIter = 3, iter = 0;
 
       function next() {
+        if (!compressedBlob) {
+          cleanup();
+          return Promise.reject(new Error('이미지 압축 결과 생성 실패 (toBlob null)'));
+        }
         var diffRatio = Math.abs(compressedBlob.size - targetSize) / targetSize;
         if (diffRatio <= tolerance || iter >= maxIter || compressedBlob.size < targetSize * 0.7) {
           cleanup();
@@ -5789,7 +6399,9 @@ function compressImageFallback(file, targetSize) {
         }
         q = Math.max(0.3, Math.min(0.95, q));
         return toBlob(q).then(function (newBlob) {
-          compressedBlob = newBlob;
+          if (newBlob) {
+            compressedBlob = newBlob;
+          }
           return next();
         });
       }
@@ -5837,17 +6449,23 @@ function addPhotoAtPosition(xy, file) {
 
 function addTextAtPosition(xy, textStr) {
   if (!dxfFileFullName || !window.localStore) return;
+  var targetDxfFile = dxfFileFullName;
   var id = 'text-' + Date.now();
   var t = { id: id, x: xy.x, y: xy.y, text: textStr || '', fontSize: 14 };
   texts.push(t);
-  saveMetadataToLocalFs();
-  window.localStore.saveProject(dxfFileFullName, { texts: texts, lastModified: new Date().toISOString() }).then(function () {
+  syncGlobalCollections();
+  var metaSnap = captureMetadataSnapshot(targetDxfFile);
+  saveMetadataToLocalFs(metaSnap);
+  beginPendingSave();
+  window.localStore.saveProject(targetDxfFile, { texts: metaSnap.texts, lastModified: new Date().toISOString() }).then(function () {
     drawTextMarkers();
     pendingAddPosition = null;
     showToast('텍스트가 추가되었습니다.');
   }).catch(function (err) {
     console.error('텍스트 저장 실패:', err);
     alert('데이터 저장소에 기록하는 도중 오류가 발생해 텍스트를 저장하지 못했습니다.');
+  }).finally(function () {
+    endPendingSave();
   });
 }
 
@@ -6741,7 +7359,17 @@ function showPhotoModal(photoId) {
             var b = await window.localFs.getPhotoBlob(targetDrawing, spObj.fileName);
             if (b) {
               spObj.blob = b;
-              if (b.actualFileName && b.actualFileName !== spObj.fileName) {
+              spObj.savedToFs = true;
+              spObj._savedToFs = true;
+              if (si === 0) {
+                record.savedToFs = true;
+                record._savedToFs = true;
+                if (p) {
+                  p.savedToFs = true;
+                  p._savedToFs = true;
+                }
+              }
+              if (b.actualFileName && !b.wasFallbackMatch && b.actualFileName !== spObj.fileName) {
                 var oldFn = spObj.fileName;
                 spObj.fileName = b.actualFileName;
                 fileNamesRestored = true;
@@ -6766,7 +7394,7 @@ function showPhotoModal(photoId) {
 
     if (fileNamesRestored) {
       window.localStore.savePhoto(targetDrawing, record).catch(function () {});
-      saveMetadataToLocalFs();
+      saveMetadataToLocalFs(captureMetadataSnapshot(targetDrawing));
     }
 
     if (!record.blob && record.subPhotos && record.subPhotos.length > 0 && record.subPhotos[0].blob) {
@@ -6865,6 +7493,9 @@ function hidePhotoModal() {
     isNewPhotoPending = false;
     showToast('사진 등록이 취소되었습니다.');
   }
+  var closingPhoto = editingPhotoId
+    ? (photos || []).filter(function (x) { return x && String(x.id) === String(editingPhotoId); })[0]
+    : null;
   var modal = getEl('photo-modal');
   var img = getEl('photo-modal-img');
   if (modal) modal.classList.remove('active');
@@ -6873,6 +7504,10 @@ function hidePhotoModal() {
   editingDxfImageRef = null;
   isAddingSubPhoto = false;
   pendingFacilitySurvey = null;
+  // 기존 디스크 저장 완료 사진은 모달 닫을 때 RAM Blob 즉시 해제 (미저장 사진은 보호)
+  if (closingPhoto && (closingPhoto.savedToFs === true || closingPhoto._savedToFs === true)) {
+    cleanPhotoMemory(closingPhoto);
+  }
   // 사진 메모리 캐시 제로화 (모달 닫힐 때 100% 가비지 컬렉션 유도)
   if (window._photoBlobCache) {
     window._photoBlobCache = {};
@@ -6951,6 +7586,7 @@ function bindPhotoModal() {
     saveBtn.disabled = true;
     saveBtn.textContent = '저장 중...';
 
+    try {
     var memoVal = memoInput ? memoInput.value.trim() : '';
     var cleanMemo = (memoVal === '--' || memoVal === '선택' || memoVal === '') ? '' : memoVal;
     if (cleanMemo && !isAutoGeneratedMemo(cleanMemo)) {
@@ -6968,7 +7604,6 @@ function bindPhotoModal() {
 
     // 중복 및 누락 감지 경고 로직 적용
     if (!validatePhotoNumber(newNum, isNewSurvey ? null : editingPhotoId)) {
-      releaseSaveBtn();
       return;
     }
 
@@ -7010,7 +7645,6 @@ function bindPhotoModal() {
     }
 
     if (!serializeSuccess) {
-      releaseSaveBtn();
       alert('일부 제원 양식의 입력값을 확인해 주세요.');
       return;
     }
@@ -7049,9 +7683,7 @@ function bindPhotoModal() {
       resolvedAdditionalTypes = attributeDataList.map(function (a) { return a.type; });
     }
 
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('dmap:lastPhotoNumber', newNum);
-    }
+    safeSetStorage('dmap:lastPhotoNumber', newNum);
 
     var targetDxfFile = dxfFileFullName;
 
@@ -7065,11 +7697,13 @@ function bindPhotoModal() {
       var surveyY = pendingFacilitySurvey.y;
 
       var subPhotoObjects = (pendingFacilitySurvey.subPhotos || []).map(function (sp, idx) {
-        var fn = (idx === 0) ? generatePhotoFileName(newNum) : generatePhotoFileName(newNum + '_' + idx);
+        var fn = generatePhotoFileName(newNum, idx);
         return {
           subIndex: idx,
           fileName: fn,
-          blob: sp.blob
+          blob: sp.blob,
+          savedToFs: false,
+          _savedToFs: false
         };
       });
 
@@ -7126,24 +7760,27 @@ function bindPhotoModal() {
         registerPhotoSurveyGroup(newTextFacility);
         syncGlobalCollections();
 
+        var metaSnapOnly = captureMetadataSnapshot(targetDxfFile);
+
         // [V05] 저장 버튼 누르자마자 마커·제원 즉시 표시 (저장은 백그라운드 처리)
         syncPhotoMarker(newTextFacility);
         drawTextMarkers();
         isNewPhotoPending = false;
         pendingFacilitySurvey = null;
         hidePhotoModal();
-        releaseSaveBtn();
         schedulePostModalMapRefresh();
         showToast('도면 제원 등록 및 완료 마커 생성이 완료되었습니다.');
 
-        var textsSnapOnly = texts;
-        saveMetadataToLocalFs();
+        saveMetadataToLocalFs(metaSnapOnly);
+        beginPendingSave();
         Promise.all([
           window.localStore.savePhoto(targetDxfFile, newTextFacility),
-          window.localStore.saveProject(targetDxfFile, { texts: textsSnapOnly, lastModified: new Date().toISOString() })
+          window.localStore.saveProject(targetDxfFile, { texts: metaSnapOnly.texts, lastModified: new Date().toISOString() })
         ]).catch(function (err) {
           console.error('도면 텍스트 저장 실패:', err);
           showToast('⚠️ 저장소 기록 오류: ' + (err && err.message ? err.message : '다시 확인해 주세요.'));
+        }).finally(function () {
+          endPendingSave();
         });
         return;
       }
@@ -7208,11 +7845,16 @@ function bindPhotoModal() {
         additionalTypes: additionalTypes,
         targetGroupKey: pendingFacilitySurvey.targetGroupKey || null,
         subPhotos: subPhotoObjects,
-        subPhotoFiles: subPhotoObjects.map(function (sp) { return sp.fileName; })
+        subPhotoFiles: subPhotoObjects.map(function (sp) { return sp.fileName; }),
+        savedToFs: false,
+        _savedToFs: false,
+        _pendingSave: true
       };
       photos.push(newPhoto);
       registerPhotoSurveyGroup(newPhoto);
       syncGlobalCollections();
+
+      var metaSnapNew = captureMetadataSnapshot(targetDxfFile);
 
       // [V05] 저장 즉시 지도에 완료 마커·번호·제원을 먼저 표시하고 모달을 닫음
       syncPhotoMarker(newPhoto);
@@ -7220,12 +7862,11 @@ function bindPhotoModal() {
       isNewPhotoPending = false;
       pendingFacilitySurvey = null;
       hidePhotoModal();
-      releaseSaveBtn();
       schedulePostModalMapRefresh();
       showToast('시설물 및 사진 저장이 완료되었습니다.');
 
-      // 4) 로컬 파일시스템 및 IndexedDB 백그라운드 기록
-      var textsSnapNew = texts;
+      // 4) 로컬 파일시스템 및 IndexedDB 백그라운드 기록 (항목별 savedToFs 정확 추적)
+      beginPendingSave();
       var fsAllSuccess = false;
       var fsPromise = Promise.resolve();
       if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
@@ -7235,25 +7876,41 @@ function bindPhotoModal() {
           if (sp.blob && sp.fileName) {
             saveChain = saveChain.then(function () {
               return window.localFs.savePhotoFile(targetDxfFile, sp.fileName, sp.blob).then(function (ok) {
-                if (!ok) fsAllSuccess = false;
+                var itemOk = (ok === true);
+                sp._savedToFs = itemOk;
+                sp.savedToFs = itemOk;
+                if (!itemOk) fsAllSuccess = false;
+              }).catch(function (fsItemErr) {
+                sp._savedToFs = false;
+                sp.savedToFs = false;
+                fsAllSuccess = false;
+                console.warn('[localFs] 신규 사진 파일시스템 저장 실패:', sp.fileName, fsItemErr);
               });
             });
+          } else {
+            sp._savedToFs = false;
+            sp.savedToFs = false;
           }
         });
-        fsPromise = saveChain.catch(function (fsErr) {
-          fsAllSuccess = false;
-          console.warn('[localFs] 신규 사진 파일시스템 저장 실패:', fsErr);
-        });
+        fsPromise = saveChain;
       }
 
       fsPromise.finally(function () {
-        newPhoto._savedToFs = fsAllSuccess;
-        saveMetadataToLocalFs();
-        Promise.all([
-          window.localStore.savePhoto(targetDxfFile, newPhoto),
-          window.localStore.saveProject(targetDxfFile, { texts: textsSnapNew, lastModified: new Date().toISOString() })
-        ]).then(function () {
-          cleanPhotoMemory(newPhoto);
+        var mainSavedOk = !!(subPhotoObjects[0] && subPhotoObjects[0]._savedToFs === true);
+        newPhoto._savedToFs = mainSavedOk;
+        newPhoto.savedToFs = mainSavedOk;
+        saveMetadataToLocalFs(metaSnapNew);
+
+        var photoSavedToIdb = false;
+        var savePhotoP = window.localStore.savePhoto(targetDxfFile, newPhoto).then(function () {
+          photoSavedToIdb = true;
+        });
+        var saveProjectP = window.localStore.saveProject(targetDxfFile, {
+          texts: metaSnapNew.texts,
+          lastModified: new Date().toISOString()
+        });
+
+        Promise.all([savePhotoP, saveProjectP]).then(function () {
           if (!fsAllSuccess && window.localFs && window.localFs.isSupported()) {
             showToast('⚠️ 폴더 기록 실패로 내부저장소에 안전 백업되었습니다. 상단 폴더를 확인해주세요.');
             updateFileNameDisplay();
@@ -7261,6 +7918,12 @@ function bindPhotoModal() {
         }).catch(function (err) {
           console.error('신규 사진 저장 실패:', err);
           showToast('⚠️ 저장소에 기록하는 도중 오류가 발생했습니다.');
+        }).finally(function () {
+          delete newPhoto._pendingSave;
+          if (photoSavedToIdb || fsAllSuccess) {
+            cleanPhotoMemory(newPhoto);
+          }
+          endPendingSave();
         });
       });
       return;
@@ -7285,7 +7948,8 @@ function bindPhotoModal() {
     var newlyAddedSubs = (pendingFacilitySurvey && pendingFacilitySurvey.newSubPhotos) ? pendingFacilitySurvey.newSubPhotos : [];
     var hasAnyPhotoFile = !!((p.subPhotos && p.subPhotos.length > 0) || p.fileName || newlyAddedSubs.length > 0);
 
-    // 3) 사진번호 동기화 및 자동 복구 (번호 라벨 유실 또는 글자만 등록에서 사진 추가 시 재생성)
+    // 3) 사진번호 동기화 및 자동 복구 (번호 변경 시 파일명 변경 작업 큐 수집)
+    var renameTasks = [];
     if (newNum) {
       if (!p.isTextOnly || p.numTextId || hasAnyPhotoFile) {
         p.photoNumber = newNum;
@@ -7296,19 +7960,18 @@ function bindPhotoModal() {
 
           if (oldNum && oldNum !== newNum) {
             if (p.subPhotos && p.subPhotos.length > 0) {
+              var fsRenameEnabled = !!(window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir());
               p.subPhotos.forEach(function (sp, idx) {
                 var oldFile = sp.fileName;
-                var newFile = (idx === 0) ? generatePhotoFileName(newNum) : generatePhotoFileName(newNum + '_' + idx);
-                sp.fileName = newFile;
-                if (idx === 0) p.fileName = newFile;
-
-                if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir() && oldFile) {
-                  window.localFs.renamePhotoFile(targetDxfFile, oldFile, newFile).catch(function (err) {
-                    console.warn('[photo-modal-save] 사진 파일명 변경 실패:', err);
-                  });
-                }
-                if (window._photoBlobCache && oldFile && window._photoBlobCache[oldFile]) {
-                  window._photoBlobCache[newFile] = window._photoBlobCache[oldFile];
+                var newFile = generatePhotoFileName(newNum, idx);
+                if (fsRenameEnabled && oldFile) {
+                  renameTasks.push({ sp: sp, idx: idx, oldFile: oldFile, newFile: newFile });
+                } else {
+                  sp.fileName = newFile;
+                  if (idx === 0) p.fileName = newFile;
+                  if (window._photoBlobCache && oldFile && window._photoBlobCache[oldFile]) {
+                    window._photoBlobCache[newFile] = window._photoBlobCache[oldFile];
+                  }
                 }
               });
             }
@@ -7338,11 +8001,14 @@ function bindPhotoModal() {
 
       newlyAddedSubs.forEach(function (nsp, nIdx) {
         var realIdx = baseIndex + nIdx;
-        var newFn = (realIdx === 0) ? generatePhotoFileName(newNum) : generatePhotoFileName(newNum + '_' + realIdx);
+        var newFn = generatePhotoFileName(newNum, realIdx);
         var subObj = {
           subIndex: realIdx,
           fileName: newFn,
-          blob: nsp.blob
+          blob: nsp.blob,
+          savedToFs: false,
+          _savedToFs: false,
+          _pendingSave: true
         };
         p.subPhotos.push(subObj);
         newSavedItems.push(subObj);
@@ -7388,48 +8054,139 @@ function bindPhotoModal() {
     }
     syncGlobalCollections();
 
+    var metaSnapEdit = captureMetadataSnapshot(targetDxfFile);
+
     // [V05] 수정 즉시 화면 마커와 제원 텍스트를 먼저 반영하고 모달 닫기
-    var textsSnapEdit = texts;
+    p._pendingSave = true;
     syncPhotoMarker(p);
     drawTextMarkers();
     isNewPhotoPending = false;
     pendingFacilitySurvey = null;
     hidePhotoModal();
-    releaseSaveBtn();
     schedulePostModalMapRefresh();
     showToast('제원 수정을 완료했습니다.');
 
-    var fsSubPromise = Promise.resolve();
-    if (newSavedItems.length > 0 && window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
-      var subAllOk = true;
-      var subChain = Promise.resolve();
-      newSavedItems.forEach(function (item) {
-        subChain = subChain.then(function () {
-          return window.localFs.savePhotoFile(targetDxfFile, item.fileName, item.blob).then(function (ok) {
-            if (!ok) subAllOk = false;
+    beginPendingSave();
+    var subAllOk = true;
+    var renameAnyFailed = false;
+    var fsEditChain = Promise.resolve();
+
+    // 6-1) 사진번호 변경에 따른 파일명 변경 (실제 성공 여부를 검증한 뒤에만 메타데이터 반영)
+    if (renameTasks.length > 0 && window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
+      renameTasks.forEach(function (task) {
+        fsEditChain = fsEditChain.then(function () {
+          return window.localFs.renamePhotoFile(targetDxfFile, task.oldFile, task.newFile).then(function (ok) {
+            if (ok === true) {
+              task.sp.fileName = task.newFile;
+              if (task.idx === 0) p.fileName = task.newFile;
+              if (window._photoBlobCache && window._photoBlobCache[task.oldFile]) {
+                window._photoBlobCache[task.newFile] = window._photoBlobCache[task.oldFile];
+              }
+            } else {
+              renameAnyFailed = true;
+              console.warn('[photo-modal-save] 사진 파일명 변경 실패(기존 파일명 유지):', task.oldFile, '->', task.newFile);
+            }
+          }).catch(function (err) {
+            renameAnyFailed = true;
+            console.warn('[photo-modal-save] 사진 파일명 변경 예외(기존 파일명 유지):', err);
           });
         });
       });
-      fsSubPromise = subChain.then(function () {
-        p._savedToFs = subAllOk;
-      }).catch(function (fsErr) {
-        p._savedToFs = false;
-        console.warn('[localFs] 추가 서브사진 저장 실패:', fsErr);
-      });
     }
 
-    fsSubPromise.finally(function () {
-      saveMetadataToLocalFs();
-      Promise.all([
-        window.localStore.savePhoto(targetDxfFile, p),
-        window.localStore.saveProject(targetDxfFile, { texts: textsSnapEdit, lastModified: new Date().toISOString() })
-      ]).then(function () {
-        cleanPhotoMemory(p);
+    // 6-2) 새로 추가된 서브사진 디스크 저장 (항목별 savedToFs 정확 추적)
+    if (newSavedItems.length > 0) {
+      if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
+        newSavedItems.forEach(function (item) {
+          fsEditChain = fsEditChain.then(function () {
+            if (!item.blob || !item.fileName) {
+              item._savedToFs = false;
+              item.savedToFs = false;
+              subAllOk = false;
+              return;
+            }
+            return window.localFs.savePhotoFile(targetDxfFile, item.fileName, item.blob).then(function (ok) {
+              var itemOk = (ok === true);
+              item._savedToFs = itemOk;
+              item.savedToFs = itemOk;
+              if (item.subIndex === 0) {
+                p._savedToFs = itemOk;
+                p.savedToFs = itemOk;
+              }
+              if (!itemOk) subAllOk = false;
+            }).catch(function (fsErr) {
+              item._savedToFs = false;
+              item.savedToFs = false;
+              if (item.subIndex === 0) {
+                p._savedToFs = false;
+                p.savedToFs = false;
+              }
+              subAllOk = false;
+              console.warn('[localFs] 추가 서브사진 저장 실패:', fsErr);
+            });
+          });
+        });
+      } else {
+        subAllOk = false;
+        newSavedItems.forEach(function (item) {
+          item._savedToFs = false;
+          item.savedToFs = false;
+        });
+      }
+    }
+
+    fsEditChain.finally(function () {
+      if (p.subPhotos) {
+        p.subPhotoFiles = p.subPhotos.map(function (sp) { return sp.fileName; });
+      }
+      // 리네임 결과를 미리 캡처된 스냅샷의 해당 사진 항목에만 동기화 (다른 도면 전환 영향 차단)
+      if (renameTasks.length > 0 && metaSnapEdit && Array.isArray(metaSnapEdit.photos)) {
+        for (var mi = 0; mi < metaSnapEdit.photos.length; mi++) {
+          if (metaSnapEdit.photos[mi] && String(metaSnapEdit.photos[mi].id) === String(p.id)) {
+            metaSnapEdit.photos[mi].fileName = p.fileName || '';
+            metaSnapEdit.photos[mi].subPhotos = Array.isArray(p.subPhotos) ? p.subPhotos.map(function (s, sIdx) {
+              return { subIndex: s.subIndex !== undefined ? s.subIndex : sIdx, fileName: s.fileName || '' };
+            }) : null;
+            break;
+          }
+        }
+      }
+      saveMetadataToLocalFs(metaSnapEdit);
+
+      var photoSavedToIdb = false;
+      var savePhotoP = window.localStore.savePhoto(targetDxfFile, p).then(function () {
+        photoSavedToIdb = true;
+      });
+      var saveProjectP = window.localStore.saveProject(targetDxfFile, {
+        texts: metaSnapEdit.texts,
+        lastModified: new Date().toISOString()
+      });
+
+      Promise.all([savePhotoP, saveProjectP]).then(function () {
+        if (renameAnyFailed) {
+          showToast('⚠️ 일부 사진 파일명 변경에 실패하여 기존 파일명을 유지했습니다.');
+        } else if (newSavedItems.length > 0 && !subAllOk && window.localFs && window.localFs.isSupported()) {
+          showToast('⚠️ 폴더 기록 실패로 내부저장소에 안전 백업되었습니다. 상단 폴더를 확인해주세요.');
+          updateFileNameDisplay();
+        }
       }).catch(function (err) {
         console.error('수정 저장 실패:', err);
         showToast('⚠️ 저장소에 기록하는 도중 오류가 발생했습니다.');
+      }).finally(function () {
+        delete p._pendingSave;
+        newSavedItems.forEach(function (item) { delete item._pendingSave; });
+        if (photoSavedToIdb || (newSavedItems.length > 0 && subAllOk) || (newSavedItems.length === 0 && p.savedToFs === true)) {
+          cleanPhotoMemory(p);
+        }
+        endPendingSave();
       });
     });
+    } catch (saveUnexpectedErr) {
+      console.error('[photo-modal-save] 예기치 못한 오류:', saveUnexpectedErr);
+      showToast('⚠️ 저장 처리 중 오류가 발생했습니다.');
+    } finally {
+      releaseSaveBtn();
+    }
   });
   }
 
@@ -7474,24 +8231,36 @@ function bindPhotoModal() {
     schedulePostModalMapRefresh();
     showToast(p && p.isTextOnly ? '시설물 제원 데이터를 삭제했습니다.' : '사진과 제원 데이터를 삭제했습니다.');
 
-    // 2) IndexedDB 및 로컬 파일시스템 백그라운드 삭제 (서로 독립 실행)
+    var metaSnapDel = captureMetadataSnapshot(targetDxfFile);
+
+    // 2) IndexedDB 및 로컬 파일시스템 백그라운드 삭제 (중복 파일명 Set 제거 후 1회씩 안전 삭제)
     if (window.localFs && window.localFs.isSupported() && window.localFs.hasBaseDir()) {
-      if (p && p.fileName) {
-        window.localFs.deletePhotoFile(targetDxfFile, p.fileName).catch(function () {});
-      }
-      if (p && p.subPhotos) {
+      var filesToDeleteSet = new Set();
+      if (p && p.fileName) filesToDeleteSet.add(p.fileName);
+      if (p && Array.isArray(p.subPhotos)) {
         p.subPhotos.forEach(function (sp) {
-          if (sp.fileName) window.localFs.deletePhotoFile(targetDxfFile, sp.fileName).catch(function () {});
+          if (sp && sp.fileName) filesToDeleteSet.add(sp.fileName);
         });
       }
-      saveMetadataToLocalFs();
+      var uniqueDeleteFiles = Array.from(filesToDeleteSet);
+      if (uniqueDeleteFiles.length > 0) {
+        beginPendingSave();
+        Promise.all(uniqueDeleteFiles.map(function (fn) {
+          return window.localFs.deletePhotoFile(targetDxfFile, fn).catch(function () { return false; });
+        })).finally(function () {
+          endPendingSave();
+        });
+      }
+      saveMetadataToLocalFs(metaSnapDel);
     }
-    var textsSnapDel = texts;
+    beginPendingSave();
     window.localStore.deletePhoto(targetPhotoId).then(function () {
-      return window.localStore.saveProject(targetDxfFile, { texts: textsSnapDel, lastModified: new Date().toISOString() });
+      return window.localStore.saveProject(targetDxfFile, { texts: metaSnapDel.texts, lastModified: new Date().toISOString() });
     }).catch(function (err) {
       console.error('삭제 실패:', err);
       showToast('⚠️ 데이터 삭제 저장 중 오류가 발생했습니다.');
+    }).finally(function () {
+      endPendingSave();
     });
   });
   }
@@ -7559,11 +8328,14 @@ function bindTextModal() {
           schedulePostModalMapRefresh();
           showToast('텍스트가 수정되었습니다.');
 
-          var textsSnapT = texts;
-          saveMetadataToLocalFs();
-          window.localStore.saveProject(targetDxfFile, { texts: textsSnapT, lastModified: new Date().toISOString() }).catch(function (err) {
+          var metaSnapT = captureMetadataSnapshot(targetDxfFile);
+          saveMetadataToLocalFs(metaSnapT);
+          beginPendingSave();
+          window.localStore.saveProject(targetDxfFile, { texts: metaSnapT.texts, lastModified: new Date().toISOString() }).catch(function (err) {
             console.error('텍스트 저장 실패:', err);
             showToast('⚠️ 텍스트 저장 중 오류가 발생했습니다.');
+          }).finally(function () {
+            endPendingSave();
           });
         }
       } else if (pendingAddPosition && window.localStore) {
@@ -7594,11 +8366,15 @@ function bindTextModal() {
     schedulePostModalMapRefresh();
     showToast('텍스트가 삭제되었습니다.');
 
-    var textsSnapDel = texts;
-    saveMetadataToLocalFs();
-    window.localStore.saveProject(dxfFileFullName, { texts: textsSnapDel, lastModified: new Date().toISOString() }).catch(function (err) {
+    var targetDxfForTextDel = dxfFileFullName;
+    var metaSnapTDel = captureMetadataSnapshot(targetDxfForTextDel);
+    saveMetadataToLocalFs(metaSnapTDel);
+    beginPendingSave();
+    window.localStore.saveProject(targetDxfForTextDel, { texts: metaSnapTDel.texts, lastModified: new Date().toISOString() }).catch(function (err) {
       console.error('텍스트 삭제 후 저장 실패:', err);
       showToast('⚠️ 텍스트 삭제 저장 중 오류가 발생했습니다.');
+    }).finally(function () {
+      endPendingSave();
     });
   });
 }
@@ -8589,12 +9365,13 @@ function triggerSubAttributesReset(container, config, prefixId, selectedSubType,
 // 디스크 DB(IndexedDB) 저장 완료 후 RAM 메모리 과부하 및 앱 재부팅 방지를 위한 메모리 정제
 function cleanPhotoMemory(photo) {
   if (!photo) return;
-  // 현재 모달창에서 편집/조회 중인 사진은 미리보기를 위해 메모리를 즉시 해제하지 않음
+  // 현재 모달창에서 편집/조회 중이거나 백그라운드 저장 대기 중인 사진은 즉시 해제하지 않음
   if (editingPhotoId && String(photo.id) === String(editingPhotoId)) return;
+  if (photo._pendingSave) return;
   if (photo.blob) photo.blob = null;
   if (photo.subPhotos && photo.subPhotos.length > 0) {
     photo.subPhotos.forEach(function (sp) {
-      if (sp.blob) sp.blob = null;
+      if (sp && sp.blob && !sp._pendingSave) sp.blob = null;
     });
   }
 }
@@ -9617,37 +10394,74 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
   if (title) title.textContent = '📍 기능 선택 및 시설물 감지';
   content.innerHTML = '<p style="font-size:13px; color:#666; margin:0 0 10px 0;">수행할 기능 또는 사진을 추가할 시설물을 선택하세요.</p>';
 
-  // 가로 정렬을 위한 컨테이너 생성 (일반사진 촬영 / 텍스트 삽입 버튼 가로 평행 배치)
+  // 가로 정렬을 위한 컨테이너 생성 (시설물 선택 / 사진 촬영 / 문자 삽입 3버튼 가로 평행 배치)
   var btnRow = document.createElement('div');
   btnRow.style.display = 'flex';
-  btnRow.style.gap = '8px';
+  btnRow.style.gap = '6px';
   btnRow.style.marginBottom = '12px';
 
-  // 1. 일반사진 촬영 고정 메뉴 추가
+  // 1. 시설물 선택 고정 메뉴 (다크 시설물 리스트 모달 즉시 오픈)
+  var facilitySelectDiv = document.createElement('div');
+  facilitySelectDiv.className = 'facility-list-item';
+  facilitySelectDiv.style.flex = '1';
+  facilitySelectDiv.style.minWidth = '0';
+  facilitySelectDiv.style.margin = '0';
+  facilitySelectDiv.style.padding = '10px 4px';
+  facilitySelectDiv.style.fontSize = '12px';
+  facilitySelectDiv.style.whiteSpace = 'nowrap';
+  facilitySelectDiv.style.background = '#ede9fe';
+  facilitySelectDiv.style.fontWeight = 'bold';
+  facilitySelectDiv.style.color = '#4338ca';
+  facilitySelectDiv.style.textAlign = 'center';
+  facilitySelectDiv.textContent = '📋 시설물 선택';
+  facilitySelectDiv.addEventListener('click', function () {
+    openFacilitySelectModal(dxfCoords, latLng, null);
+  });
+  btnRow.appendChild(facilitySelectDiv);
+
+  // 2. 사진 촬영 고정 메뉴 (바텀시트 즉시 닫고 동기 카메라 실행)
   var generalPhotoDiv = document.createElement('div');
   generalPhotoDiv.className = 'facility-list-item';
   generalPhotoDiv.style.flex = '1';
+  generalPhotoDiv.style.minWidth = '0';
   generalPhotoDiv.style.margin = '0';
+  generalPhotoDiv.style.padding = '10px 4px';
+  generalPhotoDiv.style.fontSize = '12px';
+  generalPhotoDiv.style.whiteSpace = 'nowrap';
   generalPhotoDiv.style.background = '#e3f2fd';
   generalPhotoDiv.style.fontWeight = 'bold';
   generalPhotoDiv.style.color = '#0d47a1';
   generalPhotoDiv.style.textAlign = 'center';
-  generalPhotoDiv.innerHTML = '📷 일반사진 촬영';
+  generalPhotoDiv.textContent = '📷 사진 촬영';
   generalPhotoDiv.addEventListener('click', function () {
-    openFacilitySelectModal(dxfCoords, latLng, null);
+    hideStreetlightBottomSheet();
+    if (!requireStorageReadySync()) {
+      return;
+    }
+    pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y, targetGroupKey: null };
+    pendingStreetlightItem = null;
+    pendingStreetlightDxfCoords = null;
+    pendingStreetlightLatLng = null;
+    pendingFacilityType = null;
+    isAddingSubPhoto = false;
+    triggerCameraCapture();
   });
   btnRow.appendChild(generalPhotoDiv);
 
-  // 2. 텍스트 삽입 고정 메뉴 추가
+  // 3. 문자 삽입 고정 메뉴
   var generalTextDiv = document.createElement('div');
   generalTextDiv.className = 'facility-list-item';
   generalTextDiv.style.flex = '1';
+  generalTextDiv.style.minWidth = '0';
   generalTextDiv.style.margin = '0';
+  generalTextDiv.style.padding = '10px 4px';
+  generalTextDiv.style.fontSize = '12px';
+  generalTextDiv.style.whiteSpace = 'nowrap';
   generalTextDiv.style.background = '#efebe9';
   generalTextDiv.style.fontWeight = 'bold';
   generalTextDiv.style.color = '#4e342e';
   generalTextDiv.style.textAlign = 'center';
-  generalTextDiv.innerHTML = '📝 텍스트 삽입';
+  generalTextDiv.textContent = '📝 문자 삽입';
   generalTextDiv.addEventListener('click', function () {
     if (!requireStorageReadySync()) {
       hideStreetlightBottomSheet();
@@ -9962,86 +10776,41 @@ function triggerObjectGeneralPhotoCamera(item, dxfCoords, latLng) {
   triggerCameraCapture();
 }
 
-// 미감지 시설물 선택 및 일반사진 연동 팝업 (sourceItem 전달 시 해당 도면 객체로 자동 스냅 및 회색 연동)
+// 시설물 직접 선택 다크 리스트 모달 (sourceItem 전달 시 해당 도면 객체로 자동 스냅 및 회색 연동)
 function openFacilitySelectModal(dxfCoords, latLng, sourceItem) {
   hideStreetlightBottomSheet();
 
   var modal = document.getElementById('facility-select-modal');
   var closeBtn = document.getElementById('facility-select-close');
-  var selectEl = document.getElementById('facility-select-dropdown');
-  var btnCam = document.getElementById('btn-proceed-facility-camera');
-  var btnText = document.getElementById('btn-proceed-facility-textonly');
-  var btnGen = document.getElementById('btn-proceed-general-photo');
+  var targetBadge = document.getElementById('facility-select-target-badge');
+  var listEl = document.getElementById('facility-select-list');
 
-  if (!modal || !selectEl) return;
+  if (!modal || !listEl) return;
 
-  var infoBox = modal.querySelector('.info-box');
-  if (infoBox) {
-    infoBox.innerHTML = '';
+  if (targetBadge) {
     if (sourceItem) {
+      var dispBlock = sourceItem.blockName || '';
+      if (dispBlock && (dispBlock.charAt(0) === '*' || /^A\$C/i.test(dispBlock))) {
+        dispBlock = '';
+      }
       var targetLabel = (sourceItem.layer && sourceItem.layer !== '0')
         ? sourceItem.layer
-        : (sourceItem.blockName || sourceItem.layer || '선택 객체');
-      var strongEl = document.createElement('strong');
-      strongEl.style.color = '#dc2626';
-      strongEl.textContent = '🎯 대상 객체: [' + targetLabel + ']';
-      infoBox.appendChild(strongEl);
-      infoBox.appendChild(document.createElement('br'));
-      infoBox.appendChild(document.createTextNode('촬영 또는 제원 등록을 완료하면 위 도면 객체 위치에 마커가 생성되고 회색으로 변경됩니다.'));
+        : (dispBlock || sourceItem.layer || '선택 객체');
+      targetBadge.textContent = '🎯 대상 객체: [' + targetLabel + ']';
+      targetBadge.style.display = 'block';
     } else {
-      infoBox.textContent = '도면에 감지 레이어가 없는 시설물은 아래에서 직접 선택하여 조사창으로 진행할 수 있습니다.';
+      targetBadge.textContent = '';
+      targetBadge.style.display = 'none';
     }
   }
 
-  // 시설물 목록 채우기 (상단: 최근/자주 사용, 하단: 전체 가나다순)
-  selectEl.innerHTML = '<option value="">선택 안 함 (기본 일반사진)</option>';
   var cfg = window.FACILITY_CONFIG || (typeof FACILITY_CONFIG !== 'undefined' ? FACILITY_CONFIG : {});
   var facKeys = Object.keys(cfg);
   var facGroups = getSortedFacilityGroups(facKeys);
 
-  function appendFacilityOption(parentEl, k) {
-    var opt = document.createElement('option');
-    opt.value = k;
-    opt.textContent = k + ' [' + (cfg[k].prefix || k) + ']';
-    parentEl.appendChild(opt);
-  }
-
-  if (facGroups.recent.length > 0) {
-    var recentGroupEl = document.createElement('optgroup');
-    recentGroupEl.label = '★ 최근 / 자주 사용';
-    facGroups.recent.forEach(function (k) { appendFacilityOption(recentGroupEl, k); });
-    selectEl.appendChild(recentGroupEl);
-  }
-
-  var allGroupEl = document.createElement('optgroup');
-  allGroupEl.label = '📋 전체 시설물 (가나다순)';
-  facGroups.all.forEach(function (k) { appendFacilityOption(allGroupEl, k); });
-  selectEl.appendChild(allGroupEl);
-
-  function updateBtnVisibility() {
-    var val = selectEl.value;
-    if (val) {
-      btnCam.style.display = 'block';
-      btnText.style.display = 'block';
-      btnCam.textContent = '📷 ' + val + ' 사진촬영 조사';
-      btnText.textContent = '📝 ' + val + ' 글자만 등록';
-      btnGen.style.display = 'none';
-    } else {
-      btnCam.style.display = 'none';
-      btnText.style.display = 'none';
-      btnGen.style.display = 'block';
-    }
-  }
-
-  selectEl.value = '';
-  updateBtnVisibility();
-  selectEl.onchange = updateBtnVisibility;
-
   function closeModal() {
     modal.classList.remove('active');
   }
-
-  closeBtn.onclick = closeModal;
 
   function buildTargetSurveyItem(sel) {
     return {
@@ -10057,62 +10826,70 @@ function openFacilitySelectModal(dxfCoords, latLng, sourceItem) {
     };
   }
 
-  // 1) 시설물 사진촬영 조사
-  btnCam.onclick = function () {
-    var sel = selectEl.value;
-    closeModal();
-    if (sel && cfg[sel]) {
-      var item = buildTargetSurveyItem(sel);
-      triggerStreetlightCamera(item, dxfCoords, latLng);
-    }
-  };
+  function appendGroupHeader(text, isRecent) {
+    var header = document.createElement('div');
+    header.className = 'facility-picker-group-label' + (isRecent ? ' recent' : '');
+    header.textContent = text;
+    listEl.appendChild(header);
+  }
 
-  // 2) 시설물 글자만 등록
-  btnText.onclick = function () {
-    var sel = selectEl.value;
-    closeModal();
-    if (sel && cfg[sel]) {
-      var item = buildTargetSurveyItem(sel);
-      triggerStreetlightTextOnly(item, dxfCoords, latLng);
-    }
-  };
+  function appendFacilityItem(sel) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'facility-picker-item';
 
-  // 3) 기본 일반사진 촬영
-  btnGen.onclick = function () {
-    closeModal();
-    if (sourceItem) {
-      var snapped = resolveSnappedDxfTarget(sourceItem, dxfCoords);
-      pendingAddPosition = {
-        x: snapped.x,
-        y: snapped.y,
-        targetGroupKey: snapped.targetGroupKey
-      };
-    } else {
-      // [V05] 상단 일반사진 촬영에서도 바로 아래(0.5m 이내) 도면 객체가 있으면 그룹키 연결 → 조사완료 회색 표시
-      var nearGen = (findNearbyFacilities(latLng, 0.5) || []).filter(function (it) {
-        return it && it.feature && !isStandaloneDxfTextFeature(it.feature);
-      })[0];
-      if (nearGen) {
-        var snappedNear = resolveSnappedDxfTarget(nearGen, dxfCoords);
-        pendingAddPosition = {
-          x: snappedNear.x,
-          y: snappedNear.y,
-          targetGroupKey: snappedNear.targetGroupKey
-        };
-      } else {
-        pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y };
+    var nameSpan = document.createElement('span');
+    nameSpan.className = 'facility-picker-item-name';
+    nameSpan.textContent = sel;
+    btn.appendChild(nameSpan);
+
+    var prefix = (cfg[sel] && cfg[sel].prefix) ? String(cfg[sel].prefix).trim() : '';
+    if (prefix && prefix !== sel) {
+      var prefixSpan = document.createElement('span');
+      prefixSpan.className = 'facility-picker-item-prefix';
+      prefixSpan.textContent = '[' + prefix + ']';
+      btn.appendChild(prefixSpan);
+    }
+
+    btn.addEventListener('click', function () {
+      closeModal();
+      if (sel && cfg[sel]) {
+        var item = buildTargetSurveyItem(sel);
+        triggerStreetlightCamera(item, dxfCoords, latLng);
       }
-    }
-    pendingStreetlightItem = null;
-    pendingStreetlightDxfCoords = null;
-    pendingStreetlightLatLng = null;
-    pendingFacilityType = null;
-    isAddingSubPhoto = false;
+    });
+    listEl.appendChild(btn);
+  }
 
-    triggerCameraCapture();
+  listEl.innerHTML = '';
+  listEl.scrollTop = 0;
+
+  if (facGroups.recent.length > 0) {
+    appendGroupHeader('★ 최근 / 자주 사용', true);
+    facGroups.recent.forEach(appendFacilityItem);
+  }
+
+  if (facGroups.all.length > 0) {
+    appendGroupHeader('📋 전체 시설물 (가나다순)', false);
+    facGroups.all.forEach(appendFacilityItem);
+  } else if (facGroups.recent.length === 0) {
+    var emptyEl = document.createElement('div');
+    emptyEl.className = 'facility-picker-empty';
+    emptyEl.textContent = '등록된 시설물 항목이 없습니다.';
+    listEl.appendChild(emptyEl);
+  }
+
+  if (closeBtn) {
+    closeBtn.onclick = closeModal;
+  }
+  modal.onclick = function (e) {
+    if (e.target === modal) {
+      closeModal();
+    }
   };
 
   modal.classList.add('active');
+  pushModalHistoryState();
 }
 
 // 입력란 포커스 시 키보드 가림 방지 스크롤 자동 조정 (SELECT 드롭다운은 네이티브 선택창 간섭 방지를 위해 제외)
@@ -10132,8 +10909,7 @@ document.addEventListener('focusin', function (e) {
 }, true);
 
 function tryAutoLoadLastProject() {
-  if (typeof localStorage === 'undefined') return;
-  var lastDxfFile = localStorage.getItem('dmap:lastDxfFile');
+  var lastDxfFile = safeGetStorage('dmap:lastDxfFile', '');
   if (!lastDxfFile) return;
 
   showLoading(true);
@@ -10180,12 +10956,12 @@ function tryAutoLoadLastProject() {
       });
     } else {
       // 도면 캐시가 비어있거나 수동 삭제되어 도면을 찾을 수 없는 경우
-      localStorage.removeItem('dmap:lastDxfFile');
+      safeRemoveStorage('dmap:lastDxfFile');
       showFileList();
     }
   }).catch(function (err) {
     console.warn('이전 도면 자동 로드 실패:', err);
-    localStorage.removeItem('dmap:lastDxfFile');
+    safeRemoveStorage('dmap:lastDxfFile');
     showFileList();
   }).finally(function () {
     clearTimeout(safetyTimer);
@@ -10302,7 +11078,9 @@ function showImageViewerSlide(index) {
       if (b) {
         item.blob = b;
         if (window._photoBlobCache) window._photoBlobCache[item.fileName] = b;
-        if (imageViewerIndex === index) {
+        var imageViewerModal = getEl('image-viewer-modal');
+        var isViewerVisible = !!(imageViewerModal && imageViewerModal.classList.contains('active') && imageViewerModal.style.display !== 'none');
+        if (isViewerVisible && imageViewerIndex === index) {
           if (imageViewerObjectUrl) URL.revokeObjectURL(imageViewerObjectUrl);
           imageViewerObjectUrl = URL.createObjectURL(b);
           img.src = imageViewerObjectUrl;
@@ -10401,12 +11179,10 @@ function startRelocatingPhotoMarker(photoId) {
   var p = photos.filter(function (x) { return String(x.id) === String(photoId); })[0];
   if (!p) return;
 
-  // 1. 현재 모달창 닫기 (편집 대상 상태 초기화)
-  var modal = getEl('photo-modal');
-  if (modal) modal.classList.remove('active');
-  editingPhotoId = null;
-  pendingFacilitySurvey = null;
+  // 1. 현재 모달창 닫기 (ObjectURL 및 메모리 캐시 정상 해제 후 편집 상태 초기화)
   isNewPhotoPending = false;
+  pendingFacilitySurvey = null;
+  hidePhotoModal();
 
   isRelocatingMode = true;
   relocatingTarget = {
@@ -10558,11 +11334,16 @@ function executeRelocationAtLatLng(latLng) {
   schedulePostModalMapRefresh();
 
   var targetDxfFile = dxfFileFullName;
-  var textsSnapReloc = texts;
-  saveMetadataToLocalFs();
+  var metaSnapReloc = captureMetadataSnapshot(targetDxfFile);
+  saveMetadataToLocalFs(metaSnapReloc);
   if (window.localStore && targetDxfFile) {
-    window.localStore.savePhoto(targetDxfFile, p).catch(function () {});
-    window.localStore.saveProject(targetDxfFile, { texts: textsSnapReloc, lastModified: new Date().toISOString() }).catch(function () {});
+    beginPendingSave();
+    Promise.all([
+      window.localStore.savePhoto(targetDxfFile, p).catch(function () {}),
+      window.localStore.saveProject(targetDxfFile, { texts: metaSnapReloc.texts, lastModified: new Date().toISOString() }).catch(function () {})
+    ]).finally(function () {
+      endPendingSave();
+    });
   }
 
   // 5. 모드 정리 및 안내
@@ -10595,10 +11376,10 @@ window.addEventListener('popstate', function (e) {
     return;
   }
 
-  // 3. 풀스크린 이미지 슬라이드 뷰어가 열려 있으면 닫기
+  // 3. 풀스크린 이미지 슬라이드 뷰어가 열려 있으면 닫기 (ObjectURL 해제 포함)
   var imgViewer = document.getElementById('image-viewer-modal');
   if (imgViewer && imgViewer.classList.contains('active')) {
-    imgViewer.classList.remove('active');
+    closeImageViewer();
     return;
   }
 
@@ -10652,25 +11433,26 @@ document.addEventListener('DOMContentLoaded', function () {
 // ==========================================
 function saveManualGrayState() {
   if (!dxfFileFullName) return;
-  saveMetadataToLocalFs();
+  var targetDxfFile = dxfFileFullName;
+  var metaSnapGray = captureMetadataSnapshot(targetDxfFile);
+  saveMetadataToLocalFs(metaSnapGray);
   if (!window.localStore) return;
-  var groupArr = Object.keys(manualGrayGroups || {});
-  var catArr = Object.keys(manualGrayCategories || {});
-  window.localStore.saveProject(dxfFileFullName, {
-    manualGrayGroups: groupArr,
-    manualGrayCategories: catArr,
+  beginPendingSave();
+  window.localStore.saveProject(targetDxfFile, {
+    manualGrayGroups: metaSnapGray.manualGrayGroups,
+    manualGrayCategories: metaSnapGray.manualGrayCategories,
     lastModified: new Date().toISOString()
   }).catch(function (err) {
     console.warn('[saveManualGrayState] 저장 오류:', err);
+  }).finally(function () {
+    endPendingSave();
   });
 }
 
 function ensureGrayDisplayEnabledForManualAction() {
   if (!surveyedGrayVisible) {
     surveyedGrayVisible = true;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('dmap:surveyedGray', true);
-    }
+    safeSetStorage('dmap:surveyedGray', true);
     var grayCb = document.getElementById('obj-vis-surveyed-gray');
     if (grayCb) grayCb.checked = true;
     if (typeof window.updateToggleStatuses === 'function') {
