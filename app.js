@@ -10391,103 +10391,18 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
   var closeBtn = document.getElementById('bottom-sheet-close');
   if (!sheet || !content) return;
 
-  if (title) title.textContent = '📍 기능 선택 및 시설물 감지';
-  content.innerHTML = '<p style="font-size:13px; color:#666; margin:0 0 10px 0;">수행할 기능 또는 사진을 추가할 시설물을 선택하세요.</p>';
+  var hasDetectedObjects = !!(list && list.length > 0);
 
-  // 가로 정렬을 위한 컨테이너 생성 (시설물 선택 / 사진 촬영 / 문자 삽입 3버튼 가로 평행 배치)
-  var btnRow = document.createElement('div');
-  btnRow.style.display = 'flex';
-  btnRow.style.gap = '6px';
-  btnRow.style.marginBottom = '12px';
-
-  // 1. 시설물 선택 고정 메뉴 (다크 시설물 리스트 모달 즉시 오픈)
-  var facilitySelectDiv = document.createElement('div');
-  facilitySelectDiv.className = 'facility-list-item';
-  facilitySelectDiv.style.flex = '1';
-  facilitySelectDiv.style.minWidth = '0';
-  facilitySelectDiv.style.margin = '0';
-  facilitySelectDiv.style.padding = '10px 4px';
-  facilitySelectDiv.style.fontSize = '12px';
-  facilitySelectDiv.style.whiteSpace = 'nowrap';
-  facilitySelectDiv.style.background = '#ede9fe';
-  facilitySelectDiv.style.fontWeight = 'bold';
-  facilitySelectDiv.style.color = '#4338ca';
-  facilitySelectDiv.style.textAlign = 'center';
-  facilitySelectDiv.textContent = '📋 시설물 선택';
-  facilitySelectDiv.addEventListener('click', function () {
-    openFacilitySelectModal(dxfCoords, latLng, null);
-  });
-  btnRow.appendChild(facilitySelectDiv);
-
-  // 2. 사진 촬영 고정 메뉴 (바텀시트 즉시 닫고 동기 카메라 실행)
-  var generalPhotoDiv = document.createElement('div');
-  generalPhotoDiv.className = 'facility-list-item';
-  generalPhotoDiv.style.flex = '1';
-  generalPhotoDiv.style.minWidth = '0';
-  generalPhotoDiv.style.margin = '0';
-  generalPhotoDiv.style.padding = '10px 4px';
-  generalPhotoDiv.style.fontSize = '12px';
-  generalPhotoDiv.style.whiteSpace = 'nowrap';
-  generalPhotoDiv.style.background = '#e3f2fd';
-  generalPhotoDiv.style.fontWeight = 'bold';
-  generalPhotoDiv.style.color = '#0d47a1';
-  generalPhotoDiv.style.textAlign = 'center';
-  generalPhotoDiv.textContent = '📷 사진 촬영';
-  generalPhotoDiv.addEventListener('click', function () {
-    hideStreetlightBottomSheet();
-    if (!requireStorageReadySync()) {
-      return;
-    }
-    pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y, targetGroupKey: null };
-    pendingStreetlightItem = null;
-    pendingStreetlightDxfCoords = null;
-    pendingStreetlightLatLng = null;
-    pendingFacilityType = null;
-    isAddingSubPhoto = false;
-    triggerCameraCapture();
-  });
-  btnRow.appendChild(generalPhotoDiv);
-
-  // 3. 문자 삽입 고정 메뉴
-  var generalTextDiv = document.createElement('div');
-  generalTextDiv.className = 'facility-list-item';
-  generalTextDiv.style.flex = '1';
-  generalTextDiv.style.minWidth = '0';
-  generalTextDiv.style.margin = '0';
-  generalTextDiv.style.padding = '10px 4px';
-  generalTextDiv.style.fontSize = '12px';
-  generalTextDiv.style.whiteSpace = 'nowrap';
-  generalTextDiv.style.background = '#efebe9';
-  generalTextDiv.style.fontWeight = 'bold';
-  generalTextDiv.style.color = '#4e342e';
-  generalTextDiv.style.textAlign = 'center';
-  generalTextDiv.textContent = '📝 문자 삽입';
-  generalTextDiv.addEventListener('click', function () {
-    if (!requireStorageReadySync()) {
-      hideStreetlightBottomSheet();
-      return;
-    }
-    pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y };
-    hideStreetlightBottomSheet();
-    showTextModal(null);
-  });
-  btnRow.appendChild(generalTextDiv);
-
-  content.appendChild(btnRow);
-
-  // 구분선 추가
-  if (list && list.length > 0) {
-    var divider = document.createElement('div');
-    divider.style.borderBottom = '1px solid #e0e0e0';
-    divider.style.margin = '10px 0';
-    content.appendChild(divider);
+  if (hasDetectedObjects) {
+    if (title) title.textContent = '🔍 감지된 도면 객체';
+    content.innerHTML = '';
 
     var sectionTitle = document.createElement('div');
     sectionTitle.style.fontSize = '12px';
     sectionTitle.style.fontWeight = 'bold';
     sectionTitle.style.color = '#555';
     sectionTitle.style.marginBottom = '8px';
-    sectionTitle.textContent = '🔍 감지된 도면 객체 목록 (거리순 · 빨간색: 엑셀 미등록)';
+    sectionTitle.textContent = '거리순 · 빨간색: 엑셀 미등록';
     content.appendChild(sectionTitle);
 
     list.forEach(function (item) {
@@ -10673,6 +10588,90 @@ function showStreetlightBottomSheet(list, dxfCoords, latLng) {
       }
     });
   } else {
+    if (title) title.textContent = '📍 기능 선택';
+    content.innerHTML = '<p style="font-size:13px; color:#666; margin:0 0 10px 0;">수행할 기능을 선택하세요.</p>';
+
+    // 가로 정렬을 위한 컨테이너 생성 (시설물 선택 / 사진 촬영 / 문자 삽입 3버튼 가로 평행 배치)
+    var btnRow = document.createElement('div');
+    btnRow.style.display = 'flex';
+    btnRow.style.gap = '6px';
+    btnRow.style.marginBottom = '12px';
+
+    // 1. 시설물 선택 고정 메뉴 (다크 시설물 리스트 모달 즉시 오픈)
+    var facilitySelectDiv = document.createElement('div');
+    facilitySelectDiv.className = 'facility-list-item';
+    facilitySelectDiv.style.flex = '1';
+    facilitySelectDiv.style.minWidth = '0';
+    facilitySelectDiv.style.margin = '0';
+    facilitySelectDiv.style.padding = '10px 4px';
+    facilitySelectDiv.style.fontSize = '12px';
+    facilitySelectDiv.style.whiteSpace = 'nowrap';
+    facilitySelectDiv.style.background = '#ede9fe';
+    facilitySelectDiv.style.fontWeight = 'bold';
+    facilitySelectDiv.style.color = '#4338ca';
+    facilitySelectDiv.style.textAlign = 'center';
+    facilitySelectDiv.textContent = '📋 시설물 선택';
+    facilitySelectDiv.addEventListener('click', function () {
+      openFacilitySelectModal(dxfCoords, latLng, null);
+    });
+    btnRow.appendChild(facilitySelectDiv);
+
+    // 2. 사진 촬영 고정 메뉴 (바텀시트 즉시 닫고 동기 카메라 실행)
+    var generalPhotoDiv = document.createElement('div');
+    generalPhotoDiv.className = 'facility-list-item';
+    generalPhotoDiv.style.flex = '1';
+    generalPhotoDiv.style.minWidth = '0';
+    generalPhotoDiv.style.margin = '0';
+    generalPhotoDiv.style.padding = '10px 4px';
+    generalPhotoDiv.style.fontSize = '12px';
+    generalPhotoDiv.style.whiteSpace = 'nowrap';
+    generalPhotoDiv.style.background = '#e3f2fd';
+    generalPhotoDiv.style.fontWeight = 'bold';
+    generalPhotoDiv.style.color = '#0d47a1';
+    generalPhotoDiv.style.textAlign = 'center';
+    generalPhotoDiv.textContent = '📷 사진 촬영';
+    generalPhotoDiv.addEventListener('click', function () {
+      hideStreetlightBottomSheet();
+      if (!requireStorageReadySync()) {
+        return;
+      }
+      pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y, targetGroupKey: null };
+      pendingStreetlightItem = null;
+      pendingStreetlightDxfCoords = null;
+      pendingStreetlightLatLng = null;
+      pendingFacilityType = null;
+      isAddingSubPhoto = false;
+      triggerCameraCapture();
+    });
+    btnRow.appendChild(generalPhotoDiv);
+
+    // 3. 문자 삽입 고정 메뉴
+    var generalTextDiv = document.createElement('div');
+    generalTextDiv.className = 'facility-list-item';
+    generalTextDiv.style.flex = '1';
+    generalTextDiv.style.minWidth = '0';
+    generalTextDiv.style.margin = '0';
+    generalTextDiv.style.padding = '10px 4px';
+    generalTextDiv.style.fontSize = '12px';
+    generalTextDiv.style.whiteSpace = 'nowrap';
+    generalTextDiv.style.background = '#efebe9';
+    generalTextDiv.style.fontWeight = 'bold';
+    generalTextDiv.style.color = '#4e342e';
+    generalTextDiv.style.textAlign = 'center';
+    generalTextDiv.textContent = '📝 문자 삽입';
+    generalTextDiv.addEventListener('click', function () {
+      if (!requireStorageReadySync()) {
+        hideStreetlightBottomSheet();
+        return;
+      }
+      pendingAddPosition = { x: dxfCoords.x, y: dxfCoords.y };
+      hideStreetlightBottomSheet();
+      showTextModal(null);
+    });
+    btnRow.appendChild(generalTextDiv);
+
+    content.appendChild(btnRow);
+
     var emptyDiv = document.createElement('div');
     emptyDiv.style.fontSize = '12px';
     emptyDiv.style.color = '#999';
